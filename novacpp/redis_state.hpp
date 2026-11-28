@@ -28,7 +28,7 @@
 
 namespace np {
 
-// In-Memory Shared State Store (Useful for mock testing and multi-pod emulation)
+// In-Memory Shared State Store (Useful for mock testing, fallback, and multi-pod emulation)
 class InMemorySharedStateStore : public IStateStore {
 private:
     struct Entry {
@@ -93,7 +93,7 @@ public:
     }
 };
 
-// Concrete Redis State Store using standard RESP protocol with automated fallback
+// Concrete Redis State Store using standard RESP protocol over TCP with automated in-memory fallback
 class RedisStateStore : public IStateStore {
 private:
     std::string m_host;
@@ -103,8 +103,172 @@ private:
     InMemorySharedStateStore m_fallback;
     bool m_connected = false;
 
+#ifdef _WIN32
+    using SocketHandle = SOCKET;
+    static constexpr SocketHandle kInvalidSocket = INVALID_SOCKET;
+    static void closeSocket(SocketHandle s) { if (s != INVALID_SOCKET) closesocket(s); }
+#else
+    using SocketHandle = int;
+    static constexpr SocketHandle kInvalidSocket = -1;
+    static void closeSocket(SocketHandle s) { if (s >= 0) close(s); }
+#endif
+
     std::string makeKey(const std::string& sid, const std::string& key) const {
         return "nova:" + sid + ":" + key;
+    }
+
+    static std::string encodeRespCommand(const std::vector<std::string>& args) {
+        std::ostringstream ss;
+        ss << "*" << args.size() << "\r\n";
+        for (const auto& arg : args) {
+            ss << "$" << arg.size() << "\r\n" << arg << "\r\n";
+        }
+        return ss.str();
+    }
+
+    SocketHandle openSocket() const {
+#ifdef _WIN32
+        WSADATA wsaData;
+        WSAStartup(MAKEWORD(2, 2), &wsaData);
+#endif
+        struct addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        std::string portStr = std::to_string(m_port);
+        if (getaddrinfo(m_host.c_str(), portStr.c_str(), &hints, &res) != 0 || !res) {
+            return kInvalidSocket;
+        }
+
+        SocketHandle sock = kInvalidSocket;
+        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
+            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+            if (sock == kInvalidSocket) continue;
+#ifdef _WIN32
+            DWORD timeoutMs = 1500;
+            setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+            setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+#else
+            struct timeval tv{ 1, 500000 };
+            setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#endif
+            if (connect(sock, p->ai_addr, static_cast<int>(p->ai_addrlen)) == 0) {
+                break;
+            }
+            closeSocket(sock);
+            sock = kInvalidSocket;
+        }
+        freeaddrinfo(res);
+        return sock;
+    }
+
+    static bool sendAll(SocketHandle sock, const std::string& data) {
+        size_t sent = 0;
+        while (sent < data.size()) {
+            int n = send(sock, data.data() + sent, static_cast<int>(data.size() - sent), 0);
+            if (n <= 0) return false;
+            sent += static_cast<size_t>(n);
+        }
+        return true;
+    }
+
+    static bool readLine(SocketHandle sock, std::string& line) {
+        line.clear();
+        char ch = 0;
+        while (true) {
+            int n = recv(sock, &ch, 1, 0);
+            if (n <= 0) return false;
+            if (ch == '\r') {
+                char lf = 0;
+                if (recv(sock, &lf, 1, 0) <= 0) return false;
+                return true;
+            }
+            line.push_back(ch);
+        }
+    }
+
+    static bool readExact(SocketHandle sock, size_t len, std::string& out) {
+        out.resize(len);
+        size_t got = 0;
+        while (got < len) {
+            int n = recv(sock, &out[got], static_cast<int>(len - got), 0);
+            if (n <= 0) return false;
+            got += static_cast<size_t>(n);
+        }
+        char crlf[2];
+        if (recv(sock, crlf, 2, 0) != 2) return false;
+        return true;
+    }
+
+    bool executeResp(const std::vector<std::string>& args, std::string& outValue, bool& outIsNil, std::vector<std::string>* outArray = nullptr) const {
+        outIsNil = false;
+        SocketHandle sock = openSocket();
+        if (sock == kInvalidSocket) return false;
+
+        if (!m_password.empty()) {
+            std::string authCmd = encodeRespCommand({"AUTH", m_password});
+            if (!sendAll(sock, authCmd)) {
+                closeSocket(sock);
+                return false;
+            }
+            std::string authResp;
+            if (!readLine(sock, authResp) || authResp.empty() || authResp[0] == '-') {
+                closeSocket(sock);
+                return false;
+            }
+        }
+
+        std::string cmd = encodeRespCommand(args);
+        if (!sendAll(sock, cmd)) {
+            closeSocket(sock);
+            return false;
+        }
+
+        std::string header;
+        if (!readLine(sock, header) || header.empty()) {
+            closeSocket(sock);
+            return false;
+        }
+
+        char prefix = header[0];
+        std::string body = header.substr(1);
+        bool ok = false;
+
+        if (prefix == '+' || prefix == ':') {
+            outValue = body;
+            ok = true;
+        } else if (prefix == '$') {
+            long long len = std::stoll(body);
+            if (len < 0) {
+                outIsNil = true;
+                ok = true;
+            } else {
+                ok = readExact(sock, static_cast<size_t>(len), outValue);
+            }
+        } else if (prefix == '*') {
+            long long count = std::stoll(body);
+            if (count < 0) {
+                outIsNil = true;
+                ok = true;
+            } else {
+                ok = true;
+                for (long long i = 0; i < count; ++i) {
+                    std::string itemHdr;
+                    if (!readLine(sock, itemHdr) || itemHdr.empty()) { ok = false; break; }
+                    if (itemHdr[0] == '$') {
+                        long long ilen = std::stoll(itemHdr.substr(1));
+                        std::string itemVal;
+                        if (ilen >= 0) {
+                            if (!readExact(sock, static_cast<size_t>(ilen), itemVal)) { ok = false; break; }
+                        }
+                        if (outArray) outArray->push_back(std::move(itemVal));
+                    }
+                }
+            }
+        }
+
+        closeSocket(sock);
+        return ok;
     }
 
     // Attempt to test raw TCP connection to Redis
@@ -171,6 +335,11 @@ public:
         size_t atPos = s.find('@');
         if (atPos != std::string::npos) {
             password = s.substr(0, atPos);
+            // Strip "default:" username prefix if present in redis://default:pass@host
+            size_t userColon = password.find(':');
+            if (userColon != std::string::npos) {
+                password = password.substr(userColon + 1);
+            }
             s = s.substr(atPos + 1);
         }
 
@@ -193,21 +362,61 @@ public:
 
     bool get(const std::string& sessionId, const std::string& key, std::string& outVal) override {
         std::lock_guard<std::mutex> lock(m_mtx);
+        if (m_connected) {
+            std::string resp;
+            bool isNil = false;
+            if (executeResp({"GET", makeKey(sessionId, key)}, resp, isNil)) {
+                if (isNil) return false;
+                outVal = std::move(resp);
+                return true;
+            }
+        }
         return m_fallback.get(sessionId, key, outVal);
     }
 
     bool set(const std::string& sessionId, const std::string& key, const std::string& val, int ttlSeconds) override {
         std::lock_guard<std::mutex> lock(m_mtx);
+        if (m_connected) {
+            std::string resp;
+            bool isNil = false;
+            std::vector<std::string> cmd = (ttlSeconds > 0)
+                ? std::vector<std::string>{"SETEX", makeKey(sessionId, key), std::to_string(ttlSeconds), val}
+                : std::vector<std::string>{"SET", makeKey(sessionId, key), val};
+            if (executeResp(cmd, resp, isNil)) {
+                return true;
+            }
+        }
         return m_fallback.set(sessionId, key, val, ttlSeconds);
     }
 
     bool remove(const std::string& sessionId, const std::string& key) override {
         std::lock_guard<std::mutex> lock(m_mtx);
+        if (m_connected) {
+            std::string resp;
+            bool isNil = false;
+            if (executeResp({"DEL", makeKey(sessionId, key)}, resp, isNil)) {
+                return resp != "0";
+            }
+        }
         return m_fallback.remove(sessionId, key);
     }
 
     bool clearSession(const std::string& sessionId) override {
         std::lock_guard<std::mutex> lock(m_mtx);
+        if (m_connected) {
+            std::string resp;
+            bool isNil = false;
+            std::vector<std::string> keys;
+            if (executeResp({"KEYS", "nova:" + sessionId + ":*"}, resp, isNil, &keys)) {
+                if (!keys.empty()) {
+                    std::vector<std::string> delCmd = {"DEL"};
+                    delCmd.insert(delCmd.end(), keys.begin(), keys.end());
+                    executeResp(delCmd, resp, isNil);
+                    return true;
+                }
+                return false;
+            }
+        }
         return m_fallback.clearSession(sessionId);
     }
 };
