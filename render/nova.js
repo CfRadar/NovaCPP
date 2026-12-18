@@ -490,7 +490,7 @@ function initHMR() {
                 if (hmrSource) {
                     hmrSource.close();
                 }
-                setTimeout(connect, 1000);
+                setTimeout(connect, 400);
             };
         } catch (err) {
             setTimeout(connect, 2000);

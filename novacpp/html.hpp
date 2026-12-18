@@ -345,6 +345,7 @@ struct ServerContext {
   std::mutex hmr_clients_mutex;
   std::condition_variable hmr_cv;
   std::vector<std::shared_ptr<HMRClientQueue>> hmr_clients;
+  std::string last_build_error;
   std::atomic<bool> hmr_active{true};
   std::atomic<bool> is_shutting_down{false};
 
@@ -371,6 +372,11 @@ struct ServerContext {
 
   void broadcastHMR(const std::string &event, const std::string &data = "{}") {
     std::lock_guard<std::mutex> lock(hmr_clients_mutex);
+    if (event == "build-error") {
+      last_build_error = data;
+    } else if (event == "build-success" || event == "reload") {
+      last_build_error.clear();
+    }
     for (auto &client : hmr_clients) {
       std::lock_guard<std::mutex> q_lock(client->q_mtx);
       client->events.push({event, data});
@@ -993,6 +999,9 @@ public:
       {
         std::lock_guard<std::mutex> lock(this->m_server->hmr_clients_mutex);
         client_queue->events.push({"connected", "{\"status\":\"ready\"}"});
+        if (!this->m_server->last_build_error.empty()) {
+          client_queue->events.push({"build-error", this->m_server->last_build_error});
+        }
         this->m_server->hmr_clients.push_back(client_queue);
       }
 
@@ -1066,10 +1075,14 @@ public:
       res.set_content("{\"status\":\"ok\"}", "application/json");
     });
 
-    // Graceful stop endpoint for dev reloader
+    // Graceful stop endpoint for dev reloader (dispatch asynchronously to avoid self-deadlock inside worker thread)
     svr.Post("/nova/stop", [this](const httplib::Request &req, httplib::Response &res) {
       res.set_content("{\"status\":\"stopping\"}", "application/json");
-      this->stop();
+      auto srv = this->m_server;
+      std::thread([srv]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        if (srv) srv->stop();
+      }).detach();
     });
 
     // Kubernetes Liveness Probe
