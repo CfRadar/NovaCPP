@@ -309,196 +309,12 @@ async function navigateTo(path, isHMR = false, resetScroll = false) {
     }
 }
 
-// Remove active build error overlay if present
-function removeBuildErrorOverlay() {
-    const existing = document.getElementById('nova-build-error-overlay');
-    if (existing) {
-        existing.remove();
-    }
-}
-
-// Render developer build error overlay with full compiler diagnostics
-function renderBuildErrorOverlay(errorText) {
-    removeBuildErrorOverlay();
-
-    function escapeHtml(str) {
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    }
-
-    const overlay = document.createElement('div');
-    overlay.id = 'nova-build-error-overlay';
-    overlay.className = 'nova-build-error-overlay';
-    overlay.innerHTML = `
-        <div class="nova-error-dialog">
-            <div class="nova-error-header">
-                <div class="nova-error-badge">C++ Build Error</div>
-                <div class="nova-error-title">Compilation Failed during Fast Refresh</div>
-                <button class="nova-error-close" id="nova-error-close-btn" aria-label="Dismiss">&times;</button>
-            </div>
-            <pre class="nova-error-body"><code>${escapeHtml(errorText)}</code></pre>
-            <div class="nova-error-footer">
-                <span>Save file to hot-recompile &bull; NovaCPP Fast Refresh</span>
-            </div>
-        </div>
-    `;
-
-    document.body.appendChild(overlay);
-
-    const closeBtn = document.getElementById('nova-error-close-btn');
-    if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-            removeBuildErrorOverlay();
-        });
-    }
-}
-window.renderBuildErrorOverlay = renderBuildErrorOverlay;
-window.removeBuildErrorOverlay = removeBuildErrorOverlay;
-
-// NovaCPP Fast Refresh & HMR Client
-function initHMR() {
-    if (typeof EventSource === 'undefined') return;
-
-    let hmrSource = null;
-    let isReconnecting = false;
-
-    function connect() {
-        try {
-            hmrSource = new EventSource('/nova/hmr');
-
-            hmrSource.onopen = () => {
-                console.log('[Nova HMR] Connected to live reload stream.');
-                if (isReconnecting) {
-                    isReconnecting = false;
-                    console.log('[Nova HMR] Reconnected! Fast Refreshing current view...');
-                    removeBuildErrorOverlay();
-                    navigateTo(window.location.pathname, true);
-                }
-            };
-
-            hmrSource.addEventListener('build-error', (e) => {
-                try {
-                    const data = JSON.parse(e.data || '{}');
-                    renderBuildErrorOverlay(data.error || 'Compilation failed.');
-                } catch (err) {
-                    renderBuildErrorOverlay(e.data || 'Compilation failed.');
-                }
-            });
-
-            hmrSource.addEventListener('build-success', () => {
-                removeBuildErrorOverlay();
-            });
-
-            hmrSource.addEventListener('style-update', () => {
-                console.log('[Nova HMR] Hot-reloading styles...');
-                const links = document.querySelectorAll('link[rel="stylesheet"]');
-                links.forEach(link => {
-                    const url = new URL(link.href, window.location.origin);
-                    url.searchParams.set('t', Date.now());
-                    link.href = url.toString();
-                });
-            });
-
-            hmrSource.addEventListener('component-update', async (e) => {
-                try {
-                    const data = JSON.parse(e.data || '{}');
-                    const targetId = data.target;
-                    if (targetId) {
-                        console.log(`[Nova HMR] Fast Refreshing component: #${targetId}`);
-                        const response = await fetch('/nova/poll', {
-                            method: 'POST',
-                            headers: { 'X-Nova-Target': targetId },
-                            credentials: 'same-origin'
-                        });
-                        if (response.ok) {
-                            const html = await response.text();
-                            const el = document.getElementById(targetId);
-                            if (el) {
-                                morphInnerHtml(el, html);
-                                setupPolling();
-                                setupWidgets(el);
-                                triggerServerEffects(el);
-                                return;
-                            }
-                        }
-                    }
-                    navigateTo(window.location.pathname, true);
-                } catch (err) {
-                    console.error('[Nova HMR] Fast refresh error:', err);
-                }
-            });
-
-            hmrSource.addEventListener('reload', () => {
-                removeBuildErrorOverlay();
-                console.log('[Nova HMR] Fast Refreshing view on reload signal...');
-                navigateTo(window.location.pathname, true);
-            });
-
-            // Real-Time Agent Streaming & Surgical DOM Hydration
-            hmrSource.addEventListener('stream-token', (e) => {
-                const data = e.data || '';
-                const target = document.getElementById('agent-live-tokens') || document.querySelector('[data-nova-stream]');
-                if (target) {
-                    target.textContent += data;
-                    target.scrollTop = target.scrollHeight;
-                }
-            });
-
-            hmrSource.addEventListener('node-start', (e) => {
-                const nodeName = e.data || '';
-                const badge = document.getElementById('agent-status-badge');
-                if (badge) {
-                    badge.textContent = 'Active: ' + nodeName;
-                    badge.classList.remove('badge-idle');
-                    badge.classList.add('badge-active');
-                }
-            });
-
-            hmrSource.addEventListener('node-end', (e) => {
-                const nodeName = e.data || '';
-                const badge = document.getElementById('agent-status-badge');
-                if (badge) {
-                    badge.textContent = 'Completed: ' + nodeName;
-                }
-            });
-
-            hmrSource.addEventListener('tool-update', (e) => {
-                const container = document.getElementById('agent-tool-status');
-                if (container) {
-                    container.innerHTML = e.data || '';
-                }
-            });
-
-            hmrSource.addEventListener('stream-swap', (e) => {
-                try {
-                    const data = JSON.parse(e.data || '{}');
-                    if (data.target && data.html) {
-                        const el = document.getElementById(data.target);
-                        if (el) {
-                            morphInnerHtml(el, data.html);
-                        }
-                    }
-                } catch (err) {}
-            });
-
-            hmrSource.onerror = () => {
-                isReconnecting = true;
-                if (hmrSource) {
-                    hmrSource.close();
-                }
-                setTimeout(connect, 400);
-            };
-        } catch (err) {
-            setTimeout(connect, 2000);
-        }
-    }
-
-    connect();
-}
+// Export core runtime hooks for dev-only nova-hmr.js
+window.novaNavigateTo = navigateTo;
+window.novaMorphInnerHtml = morphInnerHtml;
+window.novaSetupPolling = setupPolling;
+window.novaSetupWidgets = setupWidgets;
+window.novaTriggerServerEffects = triggerServerEffects;
 
 // Applies surgical single-target, multi-target, or full-page DOM updates
 function applyDomUpdates(html, targetId, isMultiTarget) {
@@ -698,12 +514,11 @@ if (typeof window !== 'undefined' && !window._novaSwipeListenersAttached) {
     });
 }
 
-// Run setup polling, widgets, effects, and HMR on initial page load
+// Run setup polling, widgets, and effects on initial page load (HMR is loaded separately via nova-hmr.js in dev mode)
 window.addEventListener('DOMContentLoaded', () => {
     setupPolling();
     setupWidgets();
     triggerServerEffects();
-    initHMR();
     setupSwipeGestures();
     syncSlideFromHash();
     setTimeout(() => {
@@ -752,16 +567,24 @@ if (typeof document !== 'undefined') {
     });
 }
 
-// Intercept form submissions via nova-form
+// Intercept form submissions via nova-form (with nova-confirm + loading state + double-submit protection)
 document.addEventListener('submit', async (e) => {
     const form = e.target.closest('[nova-form]');
     if (!form) return;
 
     e.preventDefault();
+    const confirmMsg = form.getAttribute('nova-confirm');
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    if (form.dataset.novaBusy === '1') return;
+
     const actionName = form.getAttribute('nova-form');
     const targetId = form.getAttribute('nova-target');
+    const submitBtn = e.submitter || form.querySelector('[type="submit"]');
 
     const formData = new FormData(form);
+    if (submitBtn && submitBtn.name && !formData.has(submitBtn.name)) {
+        formData.append(submitBtn.name, submitBtn.value || '');
+    }
     const payload = {};
     formData.forEach((value, key) => {
         if (payload.hasOwnProperty(key)) {
@@ -775,7 +598,6 @@ document.addEventListener('submit', async (e) => {
         }
     });
 
-    // Also collect any elements with nova-model inside the form if not in formData
     const modeled = form.querySelectorAll('[nova-model][name]');
     modeled.forEach(input => {
         const name = input.getAttribute('name');
@@ -783,6 +605,11 @@ document.addEventListener('submit', async (e) => {
             payload[name] = input.type === 'checkbox' ? (input.checked ? 'true' : 'false') : input.value;
         }
     });
+
+    form.dataset.novaBusy = '1';
+    form.classList.add('nova-loading');
+    form.setAttribute('aria-busy', 'true');
+    if (submitBtn) submitBtn.disabled = true;
 
     try {
         const headers = { 'Content-Type': 'application/json' };
@@ -799,9 +626,16 @@ document.addEventListener('submit', async (e) => {
             const isMulti = response.headers.get('X-Nova-Multi-Target') === 'true';
             const html = await response.text();
             applyDomUpdates(html, targetId, isMulti);
+        } else {
+            console.error('NovaCPP form submit failed:', response.status);
         }
     } catch (error) {
         console.error('NovaCPP form submit error:', error);
+    } finally {
+        delete form.dataset.novaBusy;
+        form.classList.remove('nova-loading');
+        form.removeAttribute('aria-busy');
+        if (submitBtn) submitBtn.disabled = false;
     }
 });
 
@@ -832,11 +666,19 @@ document.addEventListener('click', async (e) => {
         }
     }
 
-    // 3. Intercept component interactions (handles nested spans, icons, labels)
+    // 3. Intercept component interactions (with nova-confirm + loading state + double-click lock)
     const clickEl = e.target.closest('[nova-click]');
     if (clickEl) {
+        const confirmMsg = clickEl.getAttribute('nova-confirm');
+        if (confirmMsg && !window.confirm(confirmMsg)) return;
+        if (clickEl.dataset.novaBusy === '1') return;
+
         const actionName = clickEl.getAttribute('nova-click');
         const targetId = clickEl.getAttribute('nova-target');
+
+        clickEl.dataset.novaBusy = '1';
+        clickEl.classList.add('nova-loading');
+        clickEl.setAttribute('aria-busy', 'true');
 
         try {
             const headers = {};
@@ -852,9 +694,15 @@ document.addEventListener('click', async (e) => {
                 const isMulti = response.headers.get('X-Nova-Multi-Target') === 'true';
                 const html = await response.text();
                 applyDomUpdates(html, targetId, isMulti);
+            } else {
+                console.error('NovaCPP action failed:', response.status);
             }
         } catch (error) {
             console.error('NovaCPP fetch error:', error);
+        } finally {
+            delete clickEl.dataset.novaBusy;
+            clickEl.classList.remove('nova-loading');
+            clickEl.removeAttribute('aria-busy');
         }
     }
 });

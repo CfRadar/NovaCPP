@@ -60,7 +60,7 @@ public:
                 <input type="text" name="user_feedback" placeholder="Enter note..." class="input-control" required />
                 <button type="submit" class="btn-primary">Submit to Server</button>
             </form>
-            <div style="margin-top:0.5rem; font-size:0.85rem;"><strong>Status:</strong> )html" + g_lastSubmission.get() + R"html(</div>
+            <div style="margin-top:0.5rem; font-size:0.85rem;"><strong>Status:</strong> )html" + np::escapeHtml(g_lastSubmission.get()) + R"html(</div>
         </div>)html";
     }
 };

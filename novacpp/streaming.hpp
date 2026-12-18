@@ -214,8 +214,24 @@ public:
         emit(StreamMessage(StreamEventType::Custom, "", data, eventName));
     }
 
+    static std::string escapeJsonVal(const std::string& input) {
+        std::string out;
+        out.reserve(input.size() + 16);
+        for (char c : input) {
+            switch (c) {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default: out += c; break;
+            }
+        }
+        return out;
+    }
+
     void emitStreamSwap(const std::string& targetId, const std::string& html) {
-        std::string jsonPayload = "{\"target\":\"" + targetId + "\",\"html\":\"" + html + "\"}";
+        std::string jsonPayload = "{\"target\":\"" + escapeJsonVal(targetId) + "\",\"html\":\"" + escapeJsonVal(html) + "\"}";
         emit(StreamMessage(StreamEventType::Custom, targetId, jsonPayload, "stream-swap"));
     }
 };

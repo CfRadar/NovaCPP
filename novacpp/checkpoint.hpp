@@ -217,18 +217,30 @@ public:
         m_deserializer(std::move(deserializer))
     {
         if (!m_serializer) {
-            m_serializer = [](const TState& state) -> std::string {
-                return std::string(reinterpret_cast<const char*>(&state), sizeof(TState));
-            };
+            if constexpr (std::is_trivially_copyable_v<TState>) {
+                m_serializer = [](const TState& state) -> std::string {
+                    return std::string(reinterpret_cast<const char*>(&state), sizeof(TState));
+                };
+            } else {
+                throw std::logic_error(
+                    "[NovaCPP CHECKPOINT ERROR] TState is not trivially copyable; you must pass a custom Serializer to SQLiteCheckpointer."
+                );
+            }
         }
         if (!m_deserializer) {
-            m_deserializer = [](const std::string& blob, TState& outState) -> bool {
-                if (blob.size() == sizeof(TState)) {
-                    std::memcpy(&outState, blob.data(), sizeof(TState));
-                    return true;
-                }
-                return false;
-            };
+            if constexpr (std::is_trivially_copyable_v<TState>) {
+                m_deserializer = [](const std::string& blob, TState& outState) -> bool {
+                    if (blob.size() == sizeof(TState)) {
+                        std::memcpy(&outState, blob.data(), sizeof(TState));
+                        return true;
+                    }
+                    return false;
+                };
+            } else {
+                throw std::logic_error(
+                    "[NovaCPP CHECKPOINT ERROR] TState is not trivially copyable; you must pass a custom Deserializer to SQLiteCheckpointer."
+                );
+            }
         }
         initializeTables();
     }

@@ -6,6 +6,7 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import http from 'http';
 import net from 'net';
@@ -16,11 +17,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT || 8080);
+const CPU_JOBS = Math.max(2, os.cpus().length);
 
 let serverProcess = null;
 let isRebuilding = false;
 let pendingFile = null;
-let debounceTimer = null;
+const debounceTimers = new Map();
 
 // ANSI Colors
 const CYAN = '\x1b[36m';
@@ -187,7 +189,7 @@ function waitForServerReady(port = PORT, maxWaitMs = 8000) {
 function runBuild() {
     log('BUILD', 'Compiling changes...', CYAN);
     const start = Date.now();
-    const args = ['--build', 'build', '--target', 'NovaCPP', '--parallel', '4'];
+    const args = ['--build', 'build', '--target', 'NovaCPP', '--parallel', String(CPU_JOBS)];
     if (process.platform === 'win32') {
         args.push('--config', 'Debug');
     }
@@ -229,6 +231,7 @@ function startServer() {
 
     serverProcess = spawn(binaryPath, [], {
         cwd: ROOT_DIR,
+        env: { ...process.env, NOVA_DEV: '1' },
         stdio: ['ignore', 'inherit', 'inherit']
     });
 
@@ -325,18 +328,22 @@ async function handleFileChange(filepath) {
     }
 }
 
-// Watch directory recursively
+// Watch directory recursively with per-file debouncing (simultaneous CSS + C++ saves never collide)
+function scheduleFileChange(fullPath) {
+    const prev = debounceTimers.get(fullPath);
+    if (prev) clearTimeout(prev);
+    debounceTimers.set(fullPath, setTimeout(() => {
+        debounceTimers.delete(fullPath);
+        handleFileChange(fullPath);
+    }, 120));
+}
+
 function watchDirectory(dir) {
     if (!fs.existsSync(dir)) return;
 
     fs.watch(dir, { recursive: true }, (eventType, filename) => {
         if (!filename) return;
-        const fullPath = path.join(dir, filename);
-
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-            handleFileChange(fullPath);
-        }, 120);
+        scheduleFileChange(path.join(dir, filename));
     });
 }
 
@@ -378,10 +385,7 @@ watchDirectory(path.join(ROOT_DIR, 'novacpp'));
 const rootPkg = path.join(ROOT_DIR, 'package.json');
 if (fs.existsSync(rootPkg)) {
     fs.watch(rootPkg, () => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-            handleFileChange(rootPkg);
-        }, 120);
+        scheduleFileChange(rootPkg);
     });
 }
 

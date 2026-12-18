@@ -28,6 +28,70 @@ namespace np {
 class NovaBuilder;
 using RenderContext = NovaBuilder;
 
+// Safe HTML entity escaping to prevent XSS when interpolating dynamic values
+inline std::string escapeHtml(const std::string &input) {
+  std::string out;
+  out.reserve(input.size() + 16);
+  for (char c : input) {
+    switch (c) {
+    case '&': out += "&amp;"; break;
+    case '<': out += "&lt;"; break;
+    case '>': out += "&gt;"; break;
+    case '"': out += "&quot;"; break;
+    case '\'': out += "&#39;"; break;
+    default: out += c; break;
+    }
+  }
+  return out;
+}
+
+// Safe JSON string value escaping to prevent JSON injection
+inline std::string escapeJsonString(const std::string &input) {
+  std::string out;
+  out.reserve(input.size() + 16);
+  for (unsigned char c : input) {
+    switch (c) {
+    case '"': out += "\\\""; break;
+    case '\\': out += "\\\\"; break;
+    case '\b': out += "\\b"; break;
+    case '\f': out += "\\f"; break;
+    case '\n': out += "\\n"; break;
+    case '\r': out += "\\r"; break;
+    case '\t': out += "\\t"; break;
+    default:
+      if (c < 0x20) {
+        char buf[8];
+        std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+        out += buf;
+      } else {
+        out += static_cast<char>(c);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+// Safe suffix check (prevents unsigned integer underflow on short strings)
+inline bool endsWith(const std::string &str, const std::string &suffix) {
+  return str.size() >= suffix.size() &&
+         str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+// Dev-mode detection: true when NOVA_DEV=1, ENVIRONMENT=development, or Debug build (unless production)
+inline bool isDevMode() {
+  std::string envProd = np::getEnvOr("ENVIRONMENT", np::getEnvOr("NODE_ENV", ""));
+  if (envProd == "production") return false;
+  std::string devFlag = np::getEnvOr("NOVA_DEV", "");
+  if (devFlag == "1" || devFlag == "true") return true;
+  if (devFlag == "0" || devFlag == "false") return false;
+#ifndef NDEBUG
+  return true;
+#else
+  return false;
+#endif
+}
+
 // Global context extension to track current route parameters
 namespace Context {
     inline thread_local std::map<std::string, std::string> current_params;
@@ -172,12 +236,14 @@ namespace ui {
 } // namespace ui
 } // namespace np
 
-// Include the cpp-httplib web server (This is massive, so we include it AFTER
-// Component definition)
+// Increase cpp-httplib thread pool so SSE + concurrent requests never exhaust worker threads
+#ifndef CPPHTTPLIB_THREAD_POOL_COUNT
+#define CPPHTTPLIB_THREAD_POOL_COUNT 32
+#endif
 #include "internal/httplib.h"
-#include <type_traits>
-#include <stdexcept>
-#include "state.hpp"
+#ifdef _WIN32
+#include <bcrypt.h>
+#endif
 
 namespace np {
 
@@ -282,19 +348,122 @@ struct JsonResponse {
   }
 };
 
-// Helper to generate a random session ID (thread-safe)
+// Helper to generate a 128-bit cryptographic session ID (OS CSPRNG)
 inline std::string generateSessionId() {
-  static std::mutex rng_mtx;
-  std::lock_guard<std::mutex> lock(rng_mtx);
-  static std::random_device rd;
-  static std::mt19937 gen(rd());
-  static std::uniform_int_distribution<> dis(0, 15);
-  const char *v = "0123456789abcdef";
+  unsigned char buf[16] = {0};
+  bool ok = false;
+#ifdef _WIN32
+  ok = (BCryptGenRandom(nullptr, buf, sizeof(buf), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0);
+#else
+  std::ifstream urandom("/dev/urandom", std::ios::binary);
+  if (urandom) {
+    urandom.read(reinterpret_cast<char *>(buf), sizeof(buf));
+    ok = (urandom.gcount() == sizeof(buf));
+  }
+#endif
+  if (!ok) {
+    static std::mutex rng_mtx;
+    std::lock_guard<std::mutex> lock(rng_mtx);
+    std::random_device rd;
+    for (size_t i = 0; i < sizeof(buf); ++i) {
+      buf[i] = static_cast<unsigned char>(rd() & 0xFF);
+    }
+  }
+  static const char *hex = "0123456789abcdef";
   std::string res;
-  for (int i = 0; i < 16; i++) {
-    res += v[dis(gen)];
+  res.reserve(32);
+  for (size_t i = 0; i < sizeof(buf); ++i) {
+    res += hex[(buf[i] >> 4) & 0x0F];
+    res += hex[buf[i] & 0x0F];
   }
   return res;
+}
+
+// Verify request originates from loopback (127.0.0.1 / ::1) for dev-only control endpoints
+inline bool isLoopbackRequest(const httplib::Request &req) {
+  return req.remote_addr == "127.0.0.1" || req.remote_addr == "::1" || req.remote_addr == "::ffff:127.0.0.1";
+}
+
+// Same-origin CSRF check for mutating /nova/* POST requests
+inline bool isCsrfValid(const httplib::Request &req) {
+  if (req.has_header("Sec-Fetch-Site")) {
+    std::string sfs = req.get_header_value("Sec-Fetch-Site");
+    if (sfs == "cross-site") return false;
+  }
+  if (req.has_header("Origin") && req.has_header("Host")) {
+    std::string origin = req.get_header_value("Origin");
+    std::string host = req.get_header_value("Host");
+    if (origin != "http://" + host && origin != "https://" + host) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Fast binary file reader + FNV-1a ETag static asset server with in-memory prod cache
+struct CachedStaticAsset {
+  std::string content;
+  std::string etag;
+};
+
+inline std::string computeEtag(const std::string &content) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (unsigned char c : content) {
+    hash ^= c;
+    hash *= 1099511628211ULL;
+  }
+  std::ostringstream oss;
+  oss << "\"nova-" << std::hex << hash << "\"";
+  return oss.str();
+}
+
+inline bool readFileFast(const std::string &path, std::string &out) {
+  std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+  if (!ifs) return false;
+  std::streamsize sz = ifs.tellg();
+  if (sz < 0) return false;
+  out.resize(static_cast<size_t>(sz));
+  ifs.seekg(0, std::ios::beg);
+  return static_cast<bool>(ifs.read(&out[0], sz));
+}
+
+inline void serveStaticFile(const std::string &filePath, const std::string &mimeType,
+                            const httplib::Request &req, httplib::Response &res) {
+  static std::mutex cache_mtx;
+  static std::map<std::string, CachedStaticAsset> cache;
+
+  bool dev = isDevMode();
+  std::string content;
+  std::string etag;
+
+  if (!dev) {
+    std::lock_guard<std::mutex> lock(cache_mtx);
+    auto it = cache.find(filePath);
+    if (it != cache.end()) {
+      content = it->second.content;
+      etag = it->second.etag;
+    }
+  }
+
+  if (etag.empty()) {
+    if (!readFileFast(filePath, content)) {
+      res.status = 404;
+      return;
+    }
+    etag = computeEtag(content);
+    if (!dev) {
+      std::lock_guard<std::mutex> lock(cache_mtx);
+      cache[filePath] = {content, etag};
+    }
+  }
+
+  res.set_header("ETag", etag);
+  res.set_header("Cache-Control", dev ? "no-cache" : "public, max-age=3600");
+  if (req.has_header("If-None-Match") && req.get_header_value("If-None-Match") == etag) {
+    res.status = 304;
+    return;
+  }
+  res.set_content(content, mimeType);
 }
 
 // Helper to extract the nova_session cookie
@@ -433,6 +602,12 @@ public:
 
   void render(const std::string &html_string) {
     elements.push_back(html_string);
+  }
+
+  // Safely append HTML-escaped text content (XSS-safe helper)
+  NovaBuilder &text(const std::string &plainText) {
+    elements.push_back(escapeHtml(plainText));
+    return *this;
   }
 
   void append(const std::string &html_string) {
@@ -789,7 +964,8 @@ public:
     std::string out;
 
     if (includeWrapper) {
-      std::string cache_buster = "?v=" + std::to_string(time(nullptr));
+      bool dev = isDevMode();
+      std::string cache_buster = dev ? ("?v=" + std::to_string(time(nullptr))) : "";
       out += "<!DOCTYPE html>\n";
       out += "<html lang=\"en\">\n<head>\n";
       out += "    <meta charset=\"UTF-8\">\n";
@@ -799,15 +975,24 @@ public:
       out += "    <link rel=\"stylesheet\" href=\"styles.css" + cache_buster +
              "\">\n";
 
-      // Inject browser import map if available
-      std::ifstream im_ifs("./render/dist/importmap.json");
-      if (im_ifs) {
-        std::string im_content((std::istreambuf_iterator<char>(im_ifs)),
-                               std::istreambuf_iterator<char>());
-        if (im_content.find("\"imports\": {") != std::string::npos &&
-            im_content.find("\"imports\": {}") == std::string::npos) {
-          out += "    <script type=\"importmap\">\n" + im_content + "\n    </script>\n";
+      // Inject browser import map if available (cached in production)
+      static std::mutex im_mtx;
+      static bool im_loaded = false;
+      static std::string im_cached;
+      std::string im_content;
+      if (!dev) {
+        std::lock_guard<std::mutex> lock(im_mtx);
+        if (!im_loaded) {
+          readFileFast("./render/dist/importmap.json", im_cached);
+          im_loaded = true;
         }
+        im_content = im_cached;
+      } else {
+        readFileFast("./render/dist/importmap.json", im_content);
+      }
+      if (im_content.find("\"imports\": {") != std::string::npos &&
+          im_content.find("\"imports\": {}") == std::string::npos) {
+        out += "    <script type=\"importmap\">\n" + im_content + "\n    </script>\n";
       }
 
       out += "</head>\n<body>\n";
@@ -819,9 +1004,13 @@ public:
     }
 
     if (includeWrapper) {
-      std::string cache_buster = "?v=" + std::to_string(time(nullptr));
+      bool dev = isDevMode();
+      std::string cache_buster = dev ? ("?v=" + std::to_string(time(nullptr))) : "";
       out += "    </div>\n";
       out += "    <script src=\"nova.js" + cache_buster + "\"></script>\n";
+      if (dev) {
+        out += "    <script src=\"nova-hmr.js" + cache_buster + "\"></script>\n";
+      }
       out += "    <script type=\"module\" src=\"app.js" + cache_buster + "\"></script>\n";
       out += "</body>\n</html>\n";
     }
@@ -842,8 +1031,10 @@ public:
   void setSessionPath(const std::string &sid, const std::string &path) {
     if (!m_server) return;
     std::lock_guard<std::mutex> lock(m_server->session_paths_mutex);
+    if (m_server->session_current_paths.size() > 10000) {
+      m_server->session_current_paths.clear();
+    }
     m_server->session_current_paths[sid] = path;
-    m_server->current_path = path;
   }
 
   void eraseSessionPath(const std::string &sid) {
@@ -894,107 +1085,55 @@ public:
         res.status = 403;
         return;
       }
-      std::string full_path = "./src/assets/" + subpath;
-      std::ifstream ifs(full_path, std::ios::binary);
-      if (ifs) {
-        std::string content((std::istreambuf_iterator<char>(ifs)),
-                            std::istreambuf_iterator<char>());
-        if (subpath.rfind(".png") == subpath.length() - 4) {
-          res.set_content(content, "image/png");
-        } else if (subpath.rfind(".jpg") == subpath.length() - 4 || subpath.rfind(".jpeg") == subpath.length() - 5) {
-          res.set_content(content, "image/jpeg");
-        } else if (subpath.rfind(".svg") == subpath.length() - 4) {
-          res.set_content(content, "image/svg+xml");
-        } else if (subpath.rfind(".css") == subpath.length() - 4) {
-          res.set_content(content, "text/css");
-        } else if (subpath.rfind(".js") == subpath.length() - 3) {
-          res.set_content(content, "application/javascript");
-        } else {
-          res.set_content(content, "application/octet-stream");
-        }
-      } else {
-        res.status = 404;
-      }
+      std::string mime = "application/octet-stream";
+      if (endsWith(subpath, ".png")) mime = "image/png";
+      else if (endsWith(subpath, ".jpg") || endsWith(subpath, ".jpeg")) mime = "image/jpeg";
+      else if (endsWith(subpath, ".svg")) mime = "image/svg+xml";
+      else if (endsWith(subpath, ".webp")) mime = "image/webp";
+      else if (endsWith(subpath, ".woff2")) mime = "font/woff2";
+      else if (endsWith(subpath, ".css")) mime = "text/css";
+      else if (endsWith(subpath, ".js")) mime = "application/javascript";
+      serveStaticFile("./src/assets/" + subpath, mime, req, res);
     });
 
-    // Serve static CSS file with strict MIME type
-    svr.Get("/styles.css",
-            [](const httplib::Request &req, httplib::Response &res) {
-              std::ifstream ifs("./render/styles.css");
-              if (ifs) {
-                std::string content((std::istreambuf_iterator<char>(ifs)),
-                                    std::istreambuf_iterator<char>());
-                res.set_content(content, "text/css");
-              } else {
-                res.status = 404;
-              }
-            });
-
-    // Serve static JS files with strict MIME type
-    svr.Get("/nova.js",
-            [](const httplib::Request &req, httplib::Response &res) {
-              std::ifstream ifs("./render/nova.js");
-              if (ifs) {
-                std::string content((std::istreambuf_iterator<char>(ifs)),
-                                    std::istreambuf_iterator<char>());
-                res.set_content(content, "application/javascript");
-              } else {
-                res.status = 404;
-              }
-            });
-
+    // Serve static CSS & JS files with ETag + Cache-Control
+    svr.Get("/styles.css", [](const httplib::Request &req, httplib::Response &res) {
+      serveStaticFile("./render/styles.css", "text/css", req, res);
+    });
+    svr.Get("/nova.js", [](const httplib::Request &req, httplib::Response &res) {
+      serveStaticFile("./render/nova.js", "application/javascript", req, res);
+    });
+    svr.Get("/nova-hmr.js", [](const httplib::Request &req, httplib::Response &res) {
+      if (!isDevMode()) { res.status = 404; return; }
+      serveStaticFile("./render/nova-hmr.js", "application/javascript", req, res);
+    });
     svr.Get("/app.js", [](const httplib::Request &req, httplib::Response &res) {
-      std::ifstream ifs("./render/app.js");
-      if (ifs) {
-        std::string content((std::istreambuf_iterator<char>(ifs)),
-                            std::istreambuf_iterator<char>());
-        res.set_content(content, "application/javascript");
-      } else {
-        res.status = 404;
-      }
+      serveStaticFile("./render/app.js", "application/javascript", req, res);
     });
-
-    // Serve framework branding logo directly
     svr.Get("/NovaCPP.png", [](const httplib::Request &req, httplib::Response &res) {
-      std::ifstream ifs("./src/assets/NovaCPP.png", std::ios::binary);
-      if (ifs) {
-        std::string content((std::istreambuf_iterator<char>(ifs)),
-                            std::istreambuf_iterator<char>());
-        res.set_content(content, "image/png");
-      } else {
-        res.status = 404;
-      }
+      serveStaticFile("./src/assets/NovaCPP.png", "image/png", req, res);
     });
 
-    // Serve pre-bundled vendor dependencies (/dist/*) with strict security and MIME types
+    // Serve pre-bundled vendor dependencies (/dist/*) with strict security and safe suffix checks
     svr.Get(R"(/dist/(.*))", [](const httplib::Request &req, httplib::Response &res) {
       std::string subpath = req.matches[1];
       if (subpath.find("..") != std::string::npos || subpath.find('\\') != std::string::npos) {
         res.status = 403;
         return;
       }
-      std::string full_path = "./render/dist/" + subpath;
-      std::ifstream ifs(full_path, std::ios::binary);
-      if (ifs) {
-        std::string content((std::istreambuf_iterator<char>(ifs)),
-                            std::istreambuf_iterator<char>());
-        if (subpath.rfind(".js") == subpath.length() - 3) {
-          res.set_content(content, "application/javascript");
-        } else if (subpath.rfind(".css") == subpath.length() - 4) {
-          res.set_content(content, "text/css");
-        } else if (subpath.rfind(".json") == subpath.length() - 5 ||
-                   subpath.rfind(".map") == subpath.length() - 4) {
-          res.set_content(content, "application/json");
-        } else {
-          res.set_content(content, "application/octet-stream");
-        }
-      } else {
-        res.status = 404;
-      }
+      std::string mime = "application/octet-stream";
+      if (endsWith(subpath, ".js")) mime = "application/javascript";
+      else if (endsWith(subpath, ".css")) mime = "text/css";
+      else if (endsWith(subpath, ".json") || endsWith(subpath, ".map")) mime = "application/json";
+      serveStaticFile("./render/dist/" + subpath, mime, req, res);
     });
 
-    // Server-Sent Events (SSE) Hot Module Replacement Stream
+    // Server-Sent Events (SSE) Hot Module Replacement Stream (dev-mode only)
     svr.Get("/nova/hmr", [this](const httplib::Request &req, httplib::Response &res) {
+      if (!isDevMode()) {
+        res.status = 404;
+        return;
+      }
       auto client_queue = std::make_shared<HMRClientQueue>();
       {
         std::lock_guard<std::mutex> lock(this->m_server->hmr_clients_mutex);
@@ -1005,7 +1144,6 @@ public:
         this->m_server->hmr_clients.push_back(client_queue);
       }
 
-      res.set_header("Access-Control-Allow-Origin", "*");
       res.set_header("Cache-Control", "no-cache");
       res.set_header("Connection", "keep-alive");
 
@@ -1066,8 +1204,13 @@ public:
           });
     });
 
-    // Endpoint for dev runners to broadcast hot reload events to connected browsers
+    // Endpoint for dev runners to broadcast hot reload events (dev-mode + loopback only)
     svr.Post("/nova/hmr/broadcast", [this](const httplib::Request &req, httplib::Response &res) {
+      if (!isDevMode() || !isLoopbackRequest(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"Forbidden\"}", "application/json");
+        return;
+      }
       std::string event = req.get_header_value("X-Nova-HMR-Event");
       if (event.empty()) event = "component-update";
       std::string data = req.body.empty() ? "{}" : req.body;
@@ -1075,8 +1218,13 @@ public:
       res.set_content("{\"status\":\"ok\"}", "application/json");
     });
 
-    // Graceful stop endpoint for dev reloader (dispatch asynchronously to avoid self-deadlock inside worker thread)
+    // Graceful stop endpoint for dev reloader (dev-mode + loopback only, async to avoid self-deadlock)
     svr.Post("/nova/stop", [this](const httplib::Request &req, httplib::Response &res) {
+      if (!isDevMode() || !isLoopbackRequest(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"Forbidden\"}", "application/json");
+        return;
+      }
       res.set_content("{\"status\":\"stopping\"}", "application/json");
       auto srv = this->m_server;
       std::thread([srv]() {
@@ -1112,14 +1260,24 @@ public:
       }
     });
 
-    // Endpoint for manual session state eviction
-    svr.Post("/nova/session/evict", [](const httplib::Request &/*req*/, httplib::Response &res) {
+    // Endpoint for manual session state eviction (dev-mode + loopback only)
+    svr.Post("/nova/session/evict", [](const httplib::Request &req, httplib::Response &res) {
+      if (!isDevMode() || !isLoopbackRequest(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"Forbidden\"}", "application/json");
+        return;
+      }
       size_t count = np::StateRegistry::instance().evictAll();
       res.set_content("{\"status\":\"ok\",\"evicted\":" + std::to_string(count) + "}", "application/json");
     });
 
-    // Endpoint for session logout and state destruction
+    // Endpoint for session logout and state destruction (CSRF protected)
     svr.Post("/nova/session/logout", [this](const httplib::Request &req, httplib::Response &res) {
+      if (!isCsrfValid(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"CSRF check failed\"}", "application/json");
+        return;
+      }
       std::string sid = getSessionCookie(req);
       if (!sid.empty()) {
         np::StateRegistry::instance().clearSessionAll(sid);
@@ -1166,9 +1324,14 @@ public:
                }
              });
 
-    // The action route handles AJAX requests from the browser
+    // The action route handles AJAX requests from the browser (CSRF + exception boundary)
     svr.Post(R"(/nova/action/(.*))", [this](const httplib::Request &req,
                                          httplib::Response &res) {
+      if (!isCsrfValid(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"CSRF check failed\"}", "application/json");
+        return;
+      }
       this->initializeSessionContext(req, res);
       std::string sid = np::Context::current_session_id;
       std::string actionName = req.matches[1];
@@ -1182,8 +1345,15 @@ public:
           actCb = it->second;
         }
       }
-      if (actCb) {
-        actCb();
+      try {
+        if (actCb) {
+          actCb();
+        }
+      } catch (const std::exception &ex) {
+        res.status = 500;
+        res.set_content(isDevMode() ? ("<div class='nova-server-error'>Action error: " + escapeHtml(ex.what()) + "</div>")
+                                    : "<div class='nova-server-error'>Internal Server Error</div>", "text/html");
+        return;
       }
 
       // Check if this action targeted specific component(s)
@@ -1255,9 +1425,14 @@ public:
       }
     });
 
-    // The form route handles serialized form submissions from the browser
+    // The form route handles serialized form submissions from the browser (CSRF + exception boundary)
     svr.Post(R"(/nova/form/(.*))", [this](const httplib::Request &req,
                                        httplib::Response &res) {
+      if (!isCsrfValid(req)) {
+        res.status = 403;
+        res.set_content("{\"error\":\"CSRF check failed\"}", "application/json");
+        return;
+      }
       this->initializeSessionContext(req, res);
       std::string sid = np::Context::current_session_id;
       std::string actionName = req.matches[1];
@@ -1289,10 +1464,17 @@ public:
         }
       }
 
-      if (formCb) {
-        formCb(formData);
-      } else if (actCb) {
-        actCb();
+      try {
+        if (formCb) {
+          formCb(formData);
+        } else if (actCb) {
+          actCb();
+        }
+      } catch (const std::exception &ex) {
+        res.status = 500;
+        res.set_content(isDevMode() ? ("<div class='nova-server-error'>Form error: " + escapeHtml(ex.what()) + "</div>")
+                                    : "<div class='nova-server-error'>Internal Server Error</div>", "text/html");
+        return;
       }
 
       // Check if this action targeted specific component(s) for partial render

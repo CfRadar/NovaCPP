@@ -1,13 +1,15 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.16)
 project(NovaCPP)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Suppress MSVC deprecation warnings across the entire build tree
+option(NOVACPP_BUILD_TESTS "Build NovaCPP test and simulation targets" OFF)
+
+# MSVC fast-compile flags (/MP parallel compile, /Z7 embedded debug info to avoid mspdbsrv locks)
 if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
-    add_compile_options(/wd4996)
+    add_compile_options(/wd4996 /MP $<$<CONFIG:Debug>:/Z7>)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
@@ -25,19 +27,38 @@ add_executable(NovaCPP
 )
 target_include_directories(NovaCPP PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/novacpp)
 
-# Automatically run vendor bundling if Node.js is present
+# Precompiled header: avoids reparsing 17,571-line httplib.h + STL on every incremental App.cpp edit
+target_precompile_headers(NovaCPP PRIVATE
+    <string>
+    <vector>
+    <map>
+    <memory>
+    <mutex>
+    <shared_mutex>
+    <thread>
+    <functional>
+    <sstream>
+    <iostream>
+    <regex>
+    "novacpp/html.hpp"
+)
+
+# Run vendor bundling ONLY when package.json changes (not unconditionally on every C++ edit)
 find_program(NODE_EXECUTABLE node)
-if(NODE_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle-vendor.js")
-    add_custom_target(bundle-vendor
+if(NODE_EXECUTABLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle-vendor.js" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/package.json")
+    add_custom_command(
+        OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/render/dist/importmap.json"
         COMMAND ${NODE_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle-vendor.js"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/package.json" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle-vendor.js"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         COMMENT "Pre-bundling npm dependencies into render/dist/..."
     )
+    add_custom_target(bundle-vendor DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/render/dist/importmap.json")
     add_dependencies(NovaCPP bundle-vendor)
 endif()
 
 if(WIN32)
-    target_link_libraries(NovaCPP PRIVATE sqlite3_static ws2_32)
+    target_link_libraries(NovaCPP PRIVATE sqlite3_static ws2_32 bcrypt)
 else()
     # On Linux, find OpenSSL and link it for the cpp-httplib fallback
     find_package(OpenSSL REQUIRED)
@@ -45,6 +66,7 @@ else()
     target_compile_definitions(NovaCPP PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
 endif()
 
+if(NOVACPP_BUILD_TESTS)
 # Test simulation target for RAII connection pool on real SQLite DB
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Test/simulate_pool.cpp")
     add_executable(simulate_pool ../Test/simulate_pool.cpp)
@@ -256,6 +278,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Test/test_boilerplate_flow.cpp")
         target_link_libraries(test_boilerplate_flow PRIVATE pthread)
     endif()
 endif()
+endif() # NOVACPP_BUILD_TESTS
 
 # Custom target to open the HTML file using the default browser
 if(WIN32)

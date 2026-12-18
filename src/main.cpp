@@ -35,14 +35,11 @@
 #include <csignal>
 #include <cstdlib>
 
-// Global app pointer for graceful signal handling in container environments
-static np::NovaBuilder* g_runningApp = nullptr;
+// Async-signal-safe shutdown flag
+static volatile std::sig_atomic_t g_shutdownRequested = 0;
 
-void signalHandler(int signum) {
-    std::cout << "\n[NovaCPP] Caught signal (" << signum << "). Initiating graceful drain..." << std::endl;
-    if (g_runningApp) {
-        g_runningApp->stop();
-    }
+void signalHandler(int /*signum*/) {
+    g_shutdownRequested = 1;
 }
 
 // Forward declare the page functions from frontend/App.cpp
@@ -60,7 +57,18 @@ int main() {
 #endif
 
     np::NovaBuilder np;
-    g_runningApp = &np;
+    // Background signal watcher calls stop() safely outside signal context
+    std::atomic<bool> appDone{false};
+    std::thread signalWatcher([&np, &appDone]() {
+        while (!appDone.load()) {
+            if (g_shutdownRequested) {
+                std::cout << "\n[NovaCPP] Caught termination signal. Initiating graceful drain..." << std::endl;
+                np.stop();
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    });
 
     // Optional: Initialize distributed Redis session store if REDIS_URL is provided
     std::string redisUrl = np::getEnvOr("REDIS_URL", "");
@@ -93,7 +101,7 @@ int main() {
     np.route("/", renderHomePage);
     np.route("/about", renderAboutPage);
     np.route("/users/:id", [](np::RenderContext& app, const std::map<std::string, std::string>& params) {
-        std::string id = params.count("id") ? params.at("id") : "unknown";
+        std::string id = params.count("id") ? np::escapeHtml(params.at("id")) : "unknown";
         app << "<div class='bento-grid'>"
             << "  <div class='bento-card col-12'>"
             << "    <h2>User Profile: " + id + "</h2>"
@@ -103,8 +111,8 @@ int main() {
             << "</div>";
     });
     np.route("/orgs/{org}/repos/{repo}", [](np::RenderContext& app, const std::map<std::string, std::string>& params) {
-        std::string org = params.count("org") ? params.at("org") : "none";
-        std::string repo = params.count("repo") ? params.at("repo") : "none";
+        std::string org = params.count("org") ? np::escapeHtml(params.at("org")) : "none";
+        std::string repo = params.count("repo") ? np::escapeHtml(params.at("repo")) : "none";
         app << "<div class='bento-grid'>"
             << "  <div class='bento-card col-12'>"
             << "    <h2>Repository: " + org + "/" + repo + "</h2>"
@@ -116,7 +124,7 @@ int main() {
 
     // 2b. Native REST API & JSON Endpoints
     np.json("/api/status", [](const httplib::Request&) -> np::JsonResponse {
-        return np::JsonResponse::ok(R"({"status":"online","version":"2.1.0","framework":"NovaCPP"})");
+        return np::JsonResponse::ok(R"({"status":"online","version":"3.0.2","framework":"NovaCPP"})");
     });
 
     np.json("/api/users", [](const httplib::Request&) -> np::JsonResponse {
@@ -124,7 +132,10 @@ int main() {
         std::string json = "{\"users\":[";
         for (size_t i = 0; i < rows.size(); ++i) {
             if (i > 0) json += ",";
-            json += "{\"id\":" + rows[i]["id"] + ",\"name\":\"" + rows[i]["name"] + "\",\"email\":\"" + rows[i]["email"] + "\",\"role\":\"" + rows[i]["role"] + "\"}";
+            json += "{\"id\":" + rows[i]["id"]
+                  + ",\"name\":\"" + np::escapeJsonString(rows[i]["name"])
+                  + "\",\"email\":\"" + np::escapeJsonString(rows[i]["email"])
+                  + "\",\"role\":\"" + np::escapeJsonString(rows[i]["role"]) + "\"}";
         }
         json += "]}";
         return np::JsonResponse::ok(json);
@@ -145,6 +156,7 @@ int main() {
     int port = std::stoi(np::getEnvOr("PORT", "8080"));
     
     np.listen(port);
-    
+    appDone.store(true);
+    if (signalWatcher.joinable()) signalWatcher.join();
     return 0;
 }
