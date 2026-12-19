@@ -286,10 +286,10 @@ public:
     }
 };
 
-// Persistent vector store backed by SQLite WAL database
+// Persistent vector store backed by any ISqlConnection (SQLite WAL default, PostgreSQL, MySQL, ODBC)
 class SQLiteVectorStore {
 private:
-    std::shared_ptr<SQLiteConnection> m_conn;
+    std::shared_ptr<ISqlConnection> m_conn;
     mutable std::mutex m_mtx;
 
     static std::string serializeMetadata(const std::unordered_map<std::string, std::string>& meta) {
@@ -319,21 +319,22 @@ private:
     }
 
 public:
-    explicit SQLiteVectorStore(std::shared_ptr<SQLiteConnection> conn) : m_conn(std::move(conn)) {
+    explicit SQLiteVectorStore(std::shared_ptr<ISqlConnection> conn) : m_conn(std::move(conn)) {
         initializeTables();
     }
 
     explicit SQLiteVectorStore(const std::string& dbPath = ":memory:")
-        : SQLiteVectorStore(std::make_shared<SQLiteConnection>(dbPath)) {}
+        : SQLiteVectorStore(std::shared_ptr<ISqlConnection>(SqlDriverRegistry::instance().open(dbPath))) {}
 
     void initializeTables() {
         std::lock_guard<std::mutex> lock(m_mtx);
+        std::string blobCol = sqlDialect::blobType(m_conn->dialect());
         m_conn->execute(
             "CREATE TABLE IF NOT EXISTS nova_vector_store ("
-            "  id TEXT PRIMARY KEY,"
+            "  id VARCHAR(255) PRIMARY KEY,"
             "  text TEXT NOT NULL,"
             "  dimension INTEGER NOT NULL,"
-            "  embedding BLOB NOT NULL,"
+            "  embedding " + blobCol + " NOT NULL,"
             "  metadata TEXT"
             ");"
         );
@@ -345,11 +346,29 @@ public:
                          doc.embedding.size() * sizeof(float));
         std::string metaStr = serializeMetadata(doc.metadata);
 
-        m_conn->execute(
-            "INSERT OR REPLACE INTO nova_vector_store (id, text, dimension, embedding, metadata) "
-            "VALUES (?, ?, ?, ?, ?);",
-            doc.id, doc.text, static_cast<int>(doc.embedding.size()), SQLiteBlob{blob}, metaStr
-        );
+        if (m_conn->dialect() == SqlDialect::PostgreSQL) {
+            m_conn->execute(
+                "INSERT INTO nova_vector_store (id, text, dimension, embedding, metadata) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET text = EXCLUDED.text, dimension = EXCLUDED.dimension, "
+                "embedding = EXCLUDED.embedding, metadata = EXCLUDED.metadata;",
+                doc.id, doc.text, static_cast<int>(doc.embedding.size()), SqlBlob{blob}, metaStr
+            );
+        } else if (m_conn->dialect() == SqlDialect::MySQL) {
+            m_conn->execute(
+                "INSERT INTO nova_vector_store (id, text, dimension, embedding, metadata) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON DUPLICATE KEY UPDATE text = VALUES(text), dimension = VALUES(dimension), "
+                "embedding = VALUES(embedding), metadata = VALUES(metadata);",
+                doc.id, doc.text, static_cast<int>(doc.embedding.size()), SqlBlob{blob}, metaStr
+            );
+        } else {
+            m_conn->execute(
+                "INSERT OR REPLACE INTO nova_vector_store (id, text, dimension, embedding, metadata) "
+                "VALUES (?, ?, ?, ?, ?);",
+                doc.id, doc.text, static_cast<int>(doc.embedding.size()), SqlBlob{blob}, metaStr
+            );
+        }
     }
 
     bool remove(const std::string& id) {
@@ -384,6 +403,9 @@ public:
         }
     }
 };
+
+// Portable multi-SQL vector store alias (works with SQLite, PostgreSQL, MySQL, ODBC, or custom ISqlConnection)
+using SqlVectorStore = SQLiteVectorStore;
 
 } // namespace np
 

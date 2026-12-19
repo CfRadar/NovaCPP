@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sqlite/sqlite3.h"
+#include "sql.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,9 +19,7 @@ namespace np {
 
 class SQLiteConnection;
 
-struct SQLiteBlob {
-    std::string data;
-};
+using SQLiteBlob = SqlBlob;
 
 namespace detail {
     inline void bindValue(sqlite3_stmt* stmt, int index, const SQLiteBlob& val) {
@@ -69,6 +68,11 @@ namespace detail {
     inline void bindValue(sqlite3_stmt* stmt, int index, std::nullptr_t) {
         sqlite3_bind_null(stmt, index);
     }
+    inline void bindSqlValue(sqlite3_stmt* stmt, int index, const SqlValue& val) {
+        std::visit([&](const auto& arg) {
+            bindValue(stmt, index, arg);
+        }, val);
+    }
 } // namespace detail
 
 // RAII Transaction scope guard
@@ -90,7 +94,7 @@ public:
     bool isCommitted() const { return m_committed; }
 };
 
-class SQLiteConnection {
+class SQLiteConnection : public ISqlConnection {
 private:
     struct CachedStatement {
         sqlite3_stmt* stmt = nullptr;
@@ -368,6 +372,74 @@ public:
         }
     }
 
+    // --- ISqlConnection polymorphic implementation ---
+    SqlDialect dialect() const override { return SqlDialect::SQLite; }
+    bool isAlive() const override { return m_db != nullptr; }
+    const std::string& connectionInfo() const override { return m_path; }
+
+    void executeParams(const std::string& sql, const std::vector<SqlValue>& params) override {
+        if (params.empty()) {
+            execute(sql);
+            return;
+        }
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_db) throw std::runtime_error("[NovaCPP SQLite] Database connection is closed.");
+        bool isCached = false;
+        sqlite3_stmt* stmt = acquireStatement(sql, isCached);
+        try {
+            int idx = 1;
+            for (const auto& p : params) {
+                detail::bindSqlValue(stmt, idx++, p);
+            }
+            int rc = sqlite3_step(stmt);
+            if (rc != SQLITE_DONE && rc != SQLITE_ROW) {
+                std::string err = sqlite3_errmsg(m_db);
+                releaseStatement(sql, stmt, isCached);
+                throw std::runtime_error("[NovaCPP SQLite Exec Error] " + err + " (SQL: " + sql + ")");
+            }
+            releaseStatement(sql, stmt, isCached);
+        } catch (...) {
+            releaseStatement(sql, stmt, isCached);
+            throw;
+        }
+    }
+
+    void queryParams(
+        const std::string& sql,
+        const std::vector<SqlValue>& params,
+        std::function<void(const SqlRow&)> rowCallback
+    ) override {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_db) throw std::runtime_error("[NovaCPP SQLite] Database connection is closed.");
+        bool isCached = false;
+        sqlite3_stmt* stmt = acquireStatement(sql, isCached);
+        try {
+            int idx = 1;
+            for (const auto& p : params) {
+                detail::bindSqlValue(stmt, idx++, p);
+            }
+            int colCount = sqlite3_column_count(stmt);
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                SqlRow row;
+                for (int i = 0; i < colCount; ++i) {
+                    const char* colName = sqlite3_column_name(stmt, i);
+                    const void* val = sqlite3_column_blob(stmt, i);
+                    int bytes = sqlite3_column_bytes(stmt, i);
+                    row[colName ? colName : ""] = (val && bytes > 0) ? std::string(reinterpret_cast<const char*>(val), bytes) : "";
+                }
+                rowCallback(row);
+            }
+            releaseStatement(sql, stmt, isCached);
+        } catch (...) {
+            releaseStatement(sql, stmt, isCached);
+            throw;
+        }
+    }
+
+    void begin() override { execute("BEGIN TRANSACTION;"); }
+    void commit() override { execute("COMMIT;"); }
+    void rollback() override { execute("ROLLBACK;"); }
+
     // Execute callback inside an atomic transaction on this connection
     template <typename Callback>
     auto transaction(Callback&& fn) -> typename std::enable_if_t<std::is_void_v<std::invoke_result_t<Callback, SQLiteConnection&>>, void> {
@@ -410,5 +482,35 @@ inline void Transaction::rollback() {
         m_rolledBack = true;
     }
 }
+
+namespace detail {
+    inline std::string normalizeSQLitePath(const std::string& rawUri) {
+        if (rawUri == ":memory:") return ":memory:";
+        std::string path = rawUri;
+        if (path.rfind("sqlite://", 0) == 0) path = path.substr(9);
+        else if (path.rfind("sqlite3://", 0) == 0) path = path.substr(10);
+        else if (path.rfind("file://", 0) == 0) path = path.substr(7);
+#ifdef _WIN32
+        if (path.length() >= 3 && path[0] == '/' && std::isalpha(static_cast<unsigned char>(path[1])) && path[2] == ':') {
+            path = path.substr(1);
+        }
+#endif
+        return path;
+    }
+
+    struct SQLiteDriverRegistrar {
+        SQLiteDriverRegistrar() {
+            auto factory = [](const std::string& uri) -> std::unique_ptr<ISqlConnection> {
+                return std::make_unique<SQLiteConnection>(normalizeSQLitePath(uri));
+            };
+            auto& reg = SqlDriverRegistry::instance();
+            reg.registerScheme("sqlite", factory);
+            reg.registerScheme("sqlite3", factory);
+            reg.registerScheme("file", factory);
+            reg.setDefaultFactory(factory);
+        }
+    };
+    inline SQLiteDriverRegistrar g_sqliteDriverRegistrar;
+} // namespace detail
 
 } // namespace np

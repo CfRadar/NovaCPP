@@ -202,14 +202,14 @@ public:
     using Deserializer = std::function<bool(const std::string&, TState&)>;
 
 private:
-    std::shared_ptr<SQLiteConnection> m_conn;
+    std::shared_ptr<ISqlConnection> m_conn;
     Serializer m_serializer;
     Deserializer m_deserializer;
     mutable std::mutex m_mtx;
 
 public:
     explicit SQLiteCheckpointer(
-        std::shared_ptr<SQLiteConnection> conn,
+        std::shared_ptr<ISqlConnection> conn,
         Serializer serializer = nullptr,
         Deserializer deserializer = nullptr
     ) : m_conn(std::move(conn)),
@@ -249,18 +249,24 @@ public:
         const std::string& dbPath = ":memory:",
         Serializer serializer = nullptr,
         Deserializer deserializer = nullptr
-    ) : SQLiteCheckpointer(std::make_shared<SQLiteConnection>(dbPath), serializer, deserializer) {}
+    ) : SQLiteCheckpointer(
+            std::shared_ptr<ISqlConnection>(SqlDriverRegistry::instance().open(dbPath)),
+            std::move(serializer),
+            std::move(deserializer)
+        ) {}
 
     void initializeTables() {
         std::lock_guard<std::mutex> lock(m_mtx);
+        std::string blobCol = sqlDialect::blobType(m_conn->dialect());
+        std::string intCol = sqlDialect::bigIntType(m_conn->dialect());
         m_conn->execute(
             "CREATE TABLE IF NOT EXISTS nova_checkpoints ("
-            "  thread_id TEXT NOT NULL,"
-            "  checkpoint_id INTEGER NOT NULL,"
-            "  parent_id INTEGER,"
-            "  node_name TEXT NOT NULL,"
-            "  created_at INTEGER NOT NULL,"
-            "  state_blob BLOB NOT NULL,"
+            "  thread_id VARCHAR(255) NOT NULL,"
+            "  checkpoint_id " + intCol + " NOT NULL,"
+            "  parent_id " + intCol + ","
+            "  node_name VARCHAR(255) NOT NULL,"
+            "  created_at " + intCol + " NOT NULL,"
+            "  state_blob " + blobCol + " NOT NULL,"
             "  metadata TEXT,"
             "  PRIMARY KEY (thread_id, checkpoint_id)"
             ");"
@@ -387,5 +393,9 @@ using MemoryCheckpointEngine = InMemoryCheckpointer<TState>;
 
 template <typename TState>
 using SqliteCheckpointer = SQLiteCheckpointer<TState>;
+
+// Portable multi-SQL checkpointer alias (works with SQLite, PostgreSQL, MySQL, ODBC, or custom ISqlConnection)
+template <typename TState>
+using SqlCheckpointer = SQLiteCheckpointer<TState>;
 
 } // namespace np

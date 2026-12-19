@@ -9,8 +9,17 @@
 #include <stdexcept>
 #include <string>
 #include <iostream>
+#include <type_traits>
 
 namespace np {
+
+namespace detail {
+    template <typename T, typename = void>
+    struct has_is_alive : std::false_type {};
+
+    template <typename T>
+    struct has_is_alive<T, std::void_t<decltype(std::declval<const T&>().isAlive())>> : std::true_type {};
+} // namespace detail
 
 template <typename ConnectionType>
 class ConnectionPool {
@@ -114,6 +123,14 @@ public:
 
         auto conn = std::move(m_available.front());
         m_available.pop();
+        lock.unlock();
+
+        // Automatically replace dead/disconnected connections (essential for remote SQL engines)
+        if constexpr (detail::has_is_alive<ConnectionType>::value) {
+            if (!conn || !conn->isAlive()) {
+                conn = m_factory(m_connectionString);
+            }
+        }
         return Guard(*this, std::move(conn));
     }
 

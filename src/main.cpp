@@ -124,7 +124,7 @@ int main() {
 
     // 2b. Native REST API & JSON Endpoints
     np.json("/api/status", [](const httplib::Request&) -> np::JsonResponse {
-        return np::JsonResponse::ok(R"({"status":"online","version":"3.0.2","framework":"NovaCPP"})");
+        return np::JsonResponse::ok(R"({"status":"online","version":"4.0.0","framework":"NovaCPP"})");
     });
 
     np.json("/api/users", [](const httplib::Request&) -> np::JsonResponse {

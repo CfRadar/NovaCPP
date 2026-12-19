@@ -4,76 +4,40 @@
 #include <cstdlib>
 #include <cctype>
 #include <stdexcept>
-#include <filesystem>
 
-std::unique_ptr<np::ConnectionPool<np::SQLiteConnection>> Database::s_pool = nullptr;
-std::unique_ptr<np::SQLiteConnection> Database::s_primaryInstance = nullptr;
-std::string Database::s_activePath = "";
+std::unique_ptr<np::ConnectionPool<np::ISqlConnection>> Database::s_pool = nullptr;
+std::unique_ptr<np::ISqlConnection> Database::s_primaryInstance = nullptr;
+std::string Database::s_activeUri = "";
 size_t Database::s_poolSize = 10;
 std::mutex Database::s_dbMutex;
 
-// Normalizes connection strings, file paths, and SQLite URIs
-static std::string normalizeDatabaseUri(const std::string& rawUri) {
-    std::string uri = rawUri;
-    if (uri.empty()) {
-        uri = np::getEnvOr("DATABASE_URL", "./data/nova.db");
+static std::string resolveDatabaseUri(const std::string& rawUri) {
+    if (!rawUri.empty()) {
+        return rawUri;
     }
-
-    if (uri == ":memory:") {
-        return ":memory:";
-    }
-
-    std::string path = uri;
-
-    // Handle standard SQLite and file URI prefixes (e.g. sqlite://, sqlite3://, file://)
-    if (path.rfind("sqlite://", 0) == 0) {
-        path = path.substr(9);
-    } else if (path.rfind("sqlite3://", 0) == 0) {
-        path = path.substr(10);
-    } else if (path.rfind("file://", 0) == 0) {
-        path = path.substr(7);
-    } else if (path.find("://") != std::string::npos) {
-        std::string scheme = path.substr(0, path.find("://"));
-        // Reject unsupported remote database schemes with a clear, honest error
-        // instead of silently writing to a fake local SQLite file!
-        throw std::invalid_argument(
-            "[NovaCPP Database] Unsupported database scheme in DATABASE_URL: '" + scheme + "://'. "
-            "The embedded database engine natively operates SQLite Write-Ahead Logging (WAL) databases. "
-            "Please provide a valid SQLite URI ('sqlite://./data/app.db', 'file:///var/data/app.db', ':memory:') "
-            "or a local filesystem path. For remote PostgreSQL or MySQL clusters, configure a custom database adapter."
-        );
-    }
-
-#ifdef _WIN32
-    // On Windows, strip redundant leading slash from file:///C:/path/db.sqlite -> C:/path/db.sqlite
-    if (path.length() >= 3 && path[0] == '/' && std::isalpha(static_cast<unsigned char>(path[1])) && path[2] == ':') {
-        path = path.substr(1);
-    }
-#endif
-
-    return path;
+    return np::getEnvOr("DATABASE_URL", "./data/nova.db");
 }
 
 void Database::connect(const std::string& connectionString, size_t poolSize) {
     std::lock_guard<std::mutex> lock(s_dbMutex);
 
-    std::string targetPath = normalizeDatabaseUri(connectionString);
-
-    s_activePath = targetPath;
+    std::string targetUri = resolveDatabaseUri(connectionString);
+    s_activeUri = targetUri;
     s_poolSize = (poolSize > 0) ? poolSize : 10;
 
-    // Initialize primary instance and pool
-    s_primaryInstance = std::make_unique<np::SQLiteConnection>(targetPath);
-    s_pool = std::make_unique<np::ConnectionPool<np::SQLiteConnection>>(
-        targetPath,
+    auto& registry = np::SqlDriverRegistry::instance();
+    s_primaryInstance = registry.open(targetUri);
+    s_pool = std::make_unique<np::ConnectionPool<np::ISqlConnection>>(
+        targetUri,
         s_poolSize,
-        [](const std::string& path) {
-            return std::make_unique<np::SQLiteConnection>(path);
+        [](const std::string& uri) {
+            return np::SqlDriverRegistry::instance().open(uri);
         }
     );
 
-    std::cout << "[BACKEND] Database Connection Pool initialized with " << s_poolSize 
-              << " WAL connections at: " << targetPath << "\n";
+    std::cout << "[BACKEND] Database Connection Pool (" << np::sqlDialectName(s_primaryInstance->dialect())
+              << ") initialized with " << s_poolSize << " connections at: "
+              << s_primaryInstance->connectionInfo() << "\n";
 }
 
 bool Database::isConnected() {
@@ -87,25 +51,25 @@ void Database::close() {
     s_primaryInstance = nullptr;
 }
 
-np::ConnectionPool<np::SQLiteConnection>& Database::getPool() {
+np::ConnectionPool<np::ISqlConnection>& Database::getPool() {
     std::lock_guard<std::mutex> lock(s_dbMutex);
     if (!s_pool) {
-        std::string targetPath = normalizeDatabaseUri(s_activePath);
-        s_activePath = targetPath;
+        std::string targetUri = resolveDatabaseUri(s_activeUri);
+        s_activeUri = targetUri;
         s_poolSize = (s_poolSize > 0) ? s_poolSize : 10;
-        s_primaryInstance = std::make_unique<np::SQLiteConnection>(targetPath);
-        s_pool = std::make_unique<np::ConnectionPool<np::SQLiteConnection>>(
-            targetPath,
+        s_primaryInstance = np::SqlDriverRegistry::instance().open(targetUri);
+        s_pool = std::make_unique<np::ConnectionPool<np::ISqlConnection>>(
+            targetUri,
             s_poolSize,
-            [](const std::string& path) {
-                return std::make_unique<np::SQLiteConnection>(path);
+            [](const std::string& uri) {
+                return np::SqlDriverRegistry::instance().open(uri);
             }
         );
     }
     return *s_pool;
 }
 
-np::ConnectionPool<np::SQLiteConnection>::Guard Database::acquire(std::chrono::milliseconds timeout) {
+np::ConnectionPool<np::ISqlConnection>::Guard Database::acquire(std::chrono::milliseconds timeout) {
     return getPool().acquire(timeout);
 }
 
@@ -117,14 +81,31 @@ size_t Database::getPoolCapacity() {
     return getPool().capacity();
 }
 
-np::SQLiteConnection& Database::getInstance() {
+np::SqlDialect Database::dialect() {
+    return getConnection().dialect();
+}
+
+np::ISqlConnection& Database::getConnection() {
     std::lock_guard<std::mutex> lock(s_dbMutex);
     if (!s_primaryInstance) {
-        std::string targetPath = normalizeDatabaseUri(s_activePath);
-        s_activePath = targetPath;
-        s_primaryInstance = std::make_unique<np::SQLiteConnection>(targetPath);
+        std::string targetUri = resolveDatabaseUri(s_activeUri);
+        s_activeUri = targetUri;
+        s_primaryInstance = np::SqlDriverRegistry::instance().open(targetUri);
     }
     return *s_primaryInstance;
+}
+
+np::SQLiteConnection& Database::getInstance() {
+    auto& conn = getConnection();
+    auto* sqliteConn = dynamic_cast<np::SQLiteConnection*>(&conn);
+    if (!sqliteConn) {
+        throw std::runtime_error(
+            "[NovaCPP Database] Database::getInstance() returns np::SQLiteConnection&, "
+            "but the active driver is " + np::sqlDialectName(conn.dialect()) +
+            ". Use Database::getConnection() for portable multi-SQL access."
+        );
+    }
+    return *sqliteConn;
 }
 
 void Database::execute(const std::string& sql) {
@@ -137,10 +118,10 @@ void Database::executeQuery(const std::string& query) {
     while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front()))) {
         trimmed.erase(0, 1);
     }
-    
+
     std::string upper = trimmed.substr(0, 6);
     for (auto& c : upper) {
-        c = std::toupper(static_cast<unsigned char>(c));
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     }
 
     auto conn = acquire();
