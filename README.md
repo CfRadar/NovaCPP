@@ -9,7 +9,7 @@
   
   <p>
     <a href="https://github.com/CfRadar/NovaCPP/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="NovaCPP license" /></a>
-    <a href="#"><img src="https://img.shields.io/badge/version-3.0.0-blue.svg" alt="NovaCPP version" /></a>
+    <a href="https://www.npmjs.com/package/create-novacpp"><img src="https://img.shields.io/badge/version-4.0.1-blue.svg" alt="NovaCPP version" /></a>
     <a href="#"><img src="https://img.shields.io/badge/language-ISO%20C%2B%2B17-00599C.svg" alt="C++ version" /></a>
     <a href="#"><img src="https://img.shields.io/badge/build-passing-brightgreen.svg" alt="Build Status" /></a>
     <a href="#"><img src="https://img.shields.io/badge/RAM%20baseline-%3C%2035%20MB-success.svg" alt="RAM Baseline" /></a>
@@ -27,18 +27,7 @@
 
 Instead of running separate Node.js/Python servers talking to a database over JSON APIs, NovaCPP compiles your user interface, server logic, database operations, and multi-agent AI graphs into **a single native machine-code executable** that runs with microsecond response times and an active memory baseline under 35 MB.
 
-```
-TRADITIONAL MULTI-TIER ARCHITECTURE (High Overhead & Serialization Tax):
-Browser (React/Vue)  <-- JSON / REST / tRPC -->  Node / Python Backend  <-- SQL / ORM -->  Database
-                     [High Serialization Overhead + Duplicated Schemas + V8 GC Pauses]
-
-NOVACPP NO-API MONOLITH (Zero Overhead & Shared Direct Memory):
-Browser (nova.js)    <-- HTML Over The Wire & SSE -->  C++ MONOLITH (NovaCPP.exe)
-                                                       ├── np::Component (Declarative UI)
-                                                       ├── np::State<T>  (Shared Memory State)
-                                                       ├── SQLite WAL    (In-Process Database Pool)
-                                                       └── NovaGraph     (Native Pregel Agent Engine)
-```
+![Traditional Multi-Tier Architecture vs NovaCPP No-API Monolith](src/assets/architecture-comparison.jpg)
 
 ---
 
