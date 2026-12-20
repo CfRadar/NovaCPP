@@ -1,0 +1,52 @@
+{
+  "name": "create-novacpp",
+  "version": "4.0.3",
+  "description": "Scaffold a modern, full-stack C++17 web and agentic AI application with NovaCPP",
+  "license": "MIT",
+  "author": "Anurag Yadav (CfRadar)",
+  "homepage": "https://nova-documentation.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CfRadar/NovaCPP.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CfRadar/NovaCPP/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "type": "module",
+  "bin": {
+    "create-novacpp": "bin/index.js",
+    "nova": "bin/index.js"
+  },
+  "scripts": {
+    "test": "python scripts/run-all-tests.py"
+  },
+  "files": [
+    "bin",
+    "NovaCPP",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "novacpp",
+    "c++",
+    "cpp",
+    "web-framework",
+    "reactive",
+    "fast-refresh",
+    "hmr",
+    "scaffolder",
+    "create-novacpp",
+    "agentic-ai"
+  ],
+  "dependencies": {
+    "chalk": "^5.4.1",
+    "fs-extra": "^11.3.2",
+    "ora": "^8.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
