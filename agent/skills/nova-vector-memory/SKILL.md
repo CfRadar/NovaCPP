@@ -43,7 +43,7 @@ void demonstrateRAG() {
     }
 }
 ```
-Full compilable source available in [`assets/vector_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-vector-memory/assets/vector_example.cpp).
+Full compilable source available in [`assets/vector_example.cpp`](assets/vector_example.cpp).
 
 ## Steps
 1. **Initialize VectorIndex**:
@@ -87,5 +87,5 @@ cl /std:c++17 /EHsc /Inovacpp assets/vector_example.cpp
 ```
 
 ## Go deeper
-- [`references/simd-rag.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-vector-memory/references/simd-rag.md): AVX2 register packing, cache alignment, and Agentic RAG prompt synthesis.
+- [`references/simd-rag.md`](references/simd-rag.md): AVX2 register packing, cache alignment, and Agentic RAG prompt synthesis.
 

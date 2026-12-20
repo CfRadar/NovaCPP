@@ -36,7 +36,7 @@ void renderHomePage(np::RenderContext& np) {
        << "</div>";
 }
 ```
-Full compilable source available in [`assets/session_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-sessions-state/assets/session_example.cpp).
+Full compilable source available in [`assets/session_example.cpp`](assets/session_example.cpp).
 
 ## Steps
 1. **Declare Reactive Variables**:
@@ -82,4 +82,4 @@ python Test/test-redis-state.py
 Verifies isolated state reads and writes across multiple concurrent sessions.
 
 ## Go deeper
-- [`references/redis-adapter.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-sessions-state/references/redis-adapter.md): Complete guide to `np::IStateStore` interface and Redis RESP wire protocol.
+- [`references/redis-adapter.md`](references/redis-adapter.md): Complete guide to `np::IStateStore` interface and Redis RESP wire protocol.

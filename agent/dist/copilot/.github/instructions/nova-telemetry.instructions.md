@@ -29,7 +29,7 @@ void recordMetrics() {
     std::cout << prometheus;
 }
 ```
-Full compilable source available in [`assets/telemetry_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-telemetry/assets/telemetry_example.cpp).
+Full compilable source available in [`assets/telemetry_example.cpp`](assets/telemetry_example.cpp).
 
 ## Steps
 1. **Instrument Graph Nodes with TraceSpan**:
@@ -80,4 +80,4 @@ cl /std:c++17 /EHsc /Inovacpp assets/telemetry_example.cpp
 ```
 
 ## Go deeper
-- [`references/prometheus-metrics.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-telemetry/references/prometheus-metrics.md): Metric dictionary, Grafana dashboard queries, and Prometheus scraping configuration.
+- [`references/prometheus-metrics.md`](references/prometheus-metrics.md): Metric dictionary, Grafana dashboard queries, and Prometheus scraping configuration.

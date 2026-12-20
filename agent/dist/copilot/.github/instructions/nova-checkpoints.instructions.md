@@ -36,7 +36,7 @@ void runCheckpointDemo() {
     }
 }
 ```
-Full compilable source available in [`assets/checkpoint_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-checkpoints/assets/checkpoint_example.cpp).
+Full compilable source available in [`assets/checkpoint_example.cpp`](assets/checkpoint_example.cpp).
 
 ## Steps
 1. **Choose Checkpoint Engine**:
@@ -86,4 +86,4 @@ cl /std:c++17 /EHsc /Inovacpp assets/checkpoint_example.cpp
 ```
 
 ## Go deeper
-- [`references/time-travel.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-checkpoints/references/time-travel.md): Lineage tracking, parent-child DAG traversal, and state rollback mechanics.
+- [`references/time-travel.md`](references/time-travel.md): Lineage tracking, parent-child DAG traversal, and state rollback mechanics.

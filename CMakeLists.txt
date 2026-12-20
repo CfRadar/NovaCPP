@@ -22,13 +22,23 @@ add_library(sqlite3_static STATIC novacpp/sqlite/sqlite3.c)
 target_include_directories(sqlite3_static PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/novacpp/sqlite)
 target_compile_definitions(sqlite3_static PUBLIC SQLITE_ENABLE_WAL=1 SQLITE_ENABLE_JSON1=1)
 
-add_executable(NovaCPP 
-    src/main.cpp 
-    src/frontend/App.cpp 
-    src/backend/Database.cpp 
-    src/backend/Auth.cpp
+# Auto-discover all application .cpp files across modular src/ layers
+# CONFIGURE_DEPENDS ensures newly added .cpp files automatically trigger CMake reconfigure
+file(GLOB_RECURSE NOVACPP_APP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/components/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pages/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/routes/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/backend/*.cpp"
 )
-target_include_directories(NovaCPP PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/novacpp)
+
+add_executable(NovaCPP ${NOVACPP_APP_SOURCES})
+target_include_directories(NovaCPP PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/novacpp
+)
 
 # Precompiled header: avoids reparsing 17,571-line httplib.h + STL on every incremental App.cpp edit
 target_precompile_headers(NovaCPP PRIVATE

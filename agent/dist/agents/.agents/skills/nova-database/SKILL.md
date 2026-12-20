@@ -42,7 +42,7 @@ void demonstrateDatabaseUsage() {
     }
 }
 ```
-Full compilable source available in [`assets/database_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-database/assets/database_example.cpp).
+Full compilable source available in [`assets/database_example.cpp`](assets/database_example.cpp).
 
 ## Steps
 1. **Initialize the Connection Pool**:
@@ -101,5 +101,5 @@ nova.bat test
 Verifies multi-threaded WAL reads and writes via `simulate_pool.exe` and `test-sqlite-wal.py`.
 
 ## Go deeper
-- [`references/sqlite-wal.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-database/references/sqlite-wal.md): In-depth guide to SQLite 3.49.1 WAL tuning pragmas, busy timeouts, and checkpoints.
+- [`references/sqlite-wal.md`](references/sqlite-wal.md): In-depth guide to SQLite 3.49.1 WAL tuning pragmas, busy timeouts, and checkpoints.
 

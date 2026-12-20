@@ -31,7 +31,7 @@ void demonstrateStreaming() {
     emitter.emitNodeEnd("researcher");
 }
 ```
-Full compilable source available in [`assets/streaming_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-streaming/assets/streaming_example.cpp).
+Full compilable source available in [`assets/streaming_example.cpp`](assets/streaming_example.cpp).
 
 ## Steps
 1. **Instantiate StreamEmitter**:
@@ -87,4 +87,4 @@ cl /std:c++17 /EHsc /Inovacpp assets/streaming_example.cpp
 ```
 
 ## Go deeper
-- [`references/sse-protocol.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-streaming/references/sse-protocol.md): Detailed event taxonomy, HTTP headers, and browser reconnection strategies.
+- [`references/sse-protocol.md`](references/sse-protocol.md): Detailed event taxonomy, HTTP headers, and browser reconnection strategies.

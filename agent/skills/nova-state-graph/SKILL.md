@@ -21,7 +21,7 @@ Use this skill when constructing AI agent architectures that require loops, iter
 
 ## Prerequisites
 - A NovaCPP project including `novacpp/nova.hpp` or `novacpp/graph.hpp`.
-- Thread pool initialized (`np::WorkerPool::instance()`).
+- Thread pool initialized (`np::WorkerPool::defaultPool()`).
 
 ## Quick start
 ```cpp
@@ -56,7 +56,7 @@ void runWorkflow() {
     std::cout << "Done: " << finalState.result << std::endl;
 }
 ```
-Full compilable source available in [`assets/graph_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-state-graph/assets/graph_example.cpp).
+Full compilable source available in [`assets/graph_example.cpp`](assets/graph_example.cpp).
 
 ## Steps
 1. **Define State Structure**:
@@ -116,5 +116,5 @@ cl /std:c++17 /EHsc /Inovacpp assets/graph_example.cpp
 ```
 
 ## Go deeper
-- [`references/pregel-engine.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-state-graph/references/pregel-engine.md): Pregel superstep execution, channel synchronization, and thread safety.
+- [`references/pregel-engine.md`](references/pregel-engine.md): Pregel superstep execution, channel synchronization, and thread safety.
 

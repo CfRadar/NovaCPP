@@ -34,7 +34,7 @@ void registerTools() {
     std::cout << "OpenAI Schema:\n" << tool->schema().toOpenAISchemaJSON() << std::endl;
 }
 ```
-Full compilable source available in [`assets/tools_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-mcp-and-tools/assets/tools_example.cpp).
+Full compilable source available in [`assets/tools_example.cpp`](assets/tools_example.cpp).
 
 ## Steps
 1. **Define Parameter Schemas**:
@@ -88,4 +88,4 @@ cl /std:c++17 /EHsc /Inovacpp assets/tools_example.cpp
 ```
 
 ## Go deeper
-- [`references/mcp-schema.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-mcp-and-tools/references/mcp-schema.md): Model Context Protocol wire schema, stdio transport, and function calling conventions.
+- [`references/mcp-schema.md`](references/mcp-schema.md): Model Context Protocol wire schema, stdio transport, and function calling conventions.

@@ -1,15 +1,15 @@
 ---
-description: "Organize files, architectural layers, components, and routes in a NovaCPP application. Use when the user asks where to place files, how to organize their code, how to separate server vs UI concerns, or how to follow the NovaCPP monolith pattern. Not for writing routes (see nova-routing-and-handlers) or writing components (see nova-ui-rendering)."
+description: "Organize files, architectural layers, components, pages, routes, and backend services in a NovaCPP application. Use when the user asks where to place files, how to organize multi-file code, how to separate server vs UI concerns, or how to follow the NovaCPP modular monolith pattern. Not for writing routes (see nova-routing-and-handlers) or writing components (see nova-ui-rendering)."
 globs: "**/*"
 alwaysApply: false
 ---
 
-# NovaCPP Project Structure & Monolith Architecture
+# NovaCPP Project Structure & Modular Monolith Architecture
 
 <!-- symbols: NovaBuilder, RenderContext, Component -->
 
 ## When to use
-Use this skill when designing application directory layouts, adding new architectural modules, or deciding where to place route definitions, backend logic, and UI components.
+Use this skill whenever creating new features, adding pages, components, routes, or backend services, or deciding how to split C++ files across the NovaCPP project tree.
 
 ## Prerequisites
 - A scaffolded NovaCPP project (`nova-getting-started`).
@@ -17,61 +17,71 @@ Use this skill when designing application directory layouts, adding new architec
 ## Quick start
 ```text
 my-app/
-├── CMakeLists.txt        # Native C++17 build configuration
-├── nova.bat / nova.sh    # Cross-platform development runners
-├── .env                  # Runtime configuration (PORT, DATABASE_URL)
-├── novacpp/              # Core framework umbrella and runtime headers
+├── CMakeLists.txt              # Auto-discovers all src/**/*.cpp via CONFIGURE_DEPENDS
+├── nova.bat / nova.sh          # Cross-platform build & dev runners
+├── .env                        # Runtime configuration (PORT, DATABASE_URL, REDIS_URL)
+├── novacpp/                    # Core framework headers (html.hpp, sql.hpp, graph.hpp, ...)
 ├── src/
-│   ├── main.cpp          # Backend server orchestration & route registration
+│   ├── main.cpp                # Thin composition root ONLY (env -> db -> auth -> routes -> listen)
+│   ├── components/             # Reusable np::Component subclasses (1 component per file)
+│   │   └── WelcomeCard.hpp     # [STARTER-EXAMPLE] Clear/replace when building a new app
+│   ├── pages/                  # Full page render functions composing components (1 page per file)
+│   │   └── HomePage.hpp / .cpp # [STARTER-EXAMPLE] Clear/replace when building a new app
+│   ├── routes/                 # Route & REST API registration grouped by domain
+│   │   └── AppRoutes.hpp / .cpp# [STARTER-EXAMPLE] Clear/replace when building a new app
+│   ├── backend/                # Core DB/Auth + domain services & AI agents (zero HTML)
+│   │   ├── Database.hpp / .cpp
+│   │   └── Auth.hpp / .cpp
 │   ├── frontend/
-│   │   ├── App.cpp       # Main UI page views, layout trees & event bindings
-│   │   └── Boilerplate.cpp # Standalone lightweight template (< 150 lines)
-│   ├── backend/
-│   │   ├── Database.hpp  # SQLite WAL pool queries and transactions
-│   │   └── Auth.hpp      # User authentication, sessions, and credentials
-│   ├── components/       # Modular encapsulated UI components (subclassing np::Component)
-│   └── routes/           # Decomposed route handlers for larger applications
-├── public/               # Static assets (styles.css, images, fonts)
-├── render/               # Client runtime (nova.js) and bundled vendor scripts
-└── data/                 # Embedded SQLite database storage directory
+│   │   └── App.cpp             # Minimal frontend index shim
+│   └── assets/                 # Static images, logos, fonts served under /assets/
+├── render/                     # Client runtime (nova.js, styles.css) & esbuild vendor dist/
+└── data/                       # Embedded SQLite WAL database storage directory
 ```
 
 ## Steps
-1. **Orchestration in `src/main.cpp`**:
-   Keep `main.cpp` focused on initialization:
-   - Load `.env` configuration.
-   - Connect to database pools (`Database::connect()`).
-   - Register HTTP SPA routes and native JSON REST endpoints (`np.route`, `np.json`).
-   - Listen on the designated `PORT`.
-2. **UI Views in `src/frontend/App.cpp`**:
-   - Place page rendering functions (`renderHomePage`, `renderAboutPage`).
-   - Mount UI components into the 12-column Bento Grid.
-   - Register user click actions (`np.onClick`) and form submissions (`np.onForm`).
-3. **Modular Components in `src/components/`**:
-   - Each component subclasses `np::Component` with a unique ID string.
-   - Separate state and markup into reusable cards.
-   - Store instances in persistent static storage or pass as `std::shared_ptr`.
-4. **Backend Services in `src/backend/`**:
-   - Encapsulate business logic, database queries, and third-party API calls.
-   - Keep backend logic independent of UI formatting.
+1. **Keep `src/main.cpp` as a Thin Composition Root**:
+   `src/main.cpp` should ONLY boot services and wire route modules:
+   - `np::loadEnv(".env");`
+   - `Database::connect();` + schema creation
+   - `Auth::initializeSessions();`
+   - `registerPageRoutes(app);` / `registerApiRoutes(app);` / `register<Domain>Routes(app);`
+   - `app.listen(port);`
+2. **Place Reusable Widgets in `src/components/`**:
+   - Create one `.hpp` (or `.hpp` + `.cpp`) file per `np::Component` subclass (e.g., `src/components/InvoiceCard.hpp`).
+   - Use clean `src/`-relative includes: `#include "novacpp/html.hpp"`, `#include "backend/Database.hpp"`.
+3. **Place Page Views in `src/pages/`**:
+   - Create one `.hpp` + `.cpp` pair per page (e.g., `src/pages/DashboardPage.hpp` and `src/pages/DashboardPage.cpp`).
+   - Instantiate components as `static` or `std::shared_ptr`, register page click/form handlers, and compose the `.bento-grid`.
+4. **Place Route Wiring in `src/routes/`**:
+   - Group related HTML routes and JSON REST endpoints in `src/routes/<Domain>Routes.hpp` + `.cpp` exporting `void register<Domain>Routes(np::NovaBuilder& app)`.
+   - Call `register<Domain>Routes(app);` from `src/main.cpp`.
+5. **Place Data & Domain Logic in `src/backend/`**:
+   - Put SQL repositories, authentication helpers, external HTTP clients, and `NovaGraph` workflows in `src/backend/<Domain>Service.hpp` + `.cpp`.
+   - Keep `src/backend/` completely free of HTML markup.
+6. **Automatic Compilation (No Manual CMake Edits)**:
+   - `CMakeLists.txt` uses `file(GLOB_RECURSE NOVACPP_APP_SOURCES CONFIGURE_DEPENDS ...)` across `src/components/`, `src/pages/`, `src/routes/`, and `src/backend/`, and adds `src/` to `target_include_directories`. Any new `.cpp` file is compiled automatically on the next build or HMR save.
 
 ## Rules
-- MUST keep route registration in `main.cpp` (or decomposed files included into `main.cpp`).
-- MUST store UI view definitions in `src/frontend/` or `src/components/`.
-- NEVER write raw SQLite queries directly inside UI rendering lambdas; delegate to `src/backend/Database`.
+- MUST clear/replace all `// [STARTER-EXAMPLE]` placeholder files (`WelcomeCard.hpp`, `HomePage.{hpp,cpp}`, `AppRoutes.{hpp,cpp}`) first when building a brand-new user application on a fresh scaffold (preserve `src/backend/Database.*` and `src/backend/Auth.*`).
+- MUST split every new feature into its proper folders (`src/components/`, `src/pages/`, `src/routes/`, `src/backend/`).
+- MUST keep `src/main.cpp` and `src/frontend/App.cpp` short — NEVER dump multiple pages, components, or SQL queries into a single file.
+- MUST use `src/`-relative includes (`#include "components/..."`, `#include "pages/..."`, `#include "routes/..."`, `#include "backend/..."`) instead of deep `../../` chains.
+- NEVER write raw SQL queries directly inside UI component `render()` methods; delegate to `src/backend/`.
 - NEVER create secondary `NovaBuilder` server instances; maintain a single monolithic server.
 
 ## Common mistakes
 | Symptom | Cause | Fix |
 |---|---|---|
-| Circular `#include` dependencies | UI includes backend while backend includes UI | Keep backend agnostic of `App.cpp`; pass data as plain structs or maps |
-| Multiple definition linker error (`LNK2005`) | Functions defined in headers without `inline` | Define functions in `.cpp` files or mark header functions as `inline` |
-| SQLite database not found | Relative path points outside working directory | Provide absolute path or default to `./data/nova.db` |
+| Everything dumped into `App.cpp` or `main.cpp` | Ignored modular `src/` folders | Split into `src/components/<Name>.hpp`, `src/pages/<Name>Page.cpp`, `src/routes/<Domain>Routes.cpp`, `src/backend/<Domain>Service.cpp` |
+| Circular `#include` dependencies | Backend includes UI pages | Keep `src/backend/` agnostic of `src/pages/` and `src/components/`; pass plain structs or maps |
+| Multiple definition linker error (`LNK2005`) | Non-inline free functions defined in `.hpp` | Put function implementations in `.cpp` files or mark tiny header helpers `inline` |
+| SQLite database not found | Relative path points outside working directory | Use `DATABASE_URL` or default `./data/nova.db` |
 
 ## Verify
-Check project layout against architectural conventions:
+Check project layout and build cleanly:
 ```bash
-dir src\frontend, src\backend, src\components
+cmake --build build --target NovaCPP --parallel
 ```
 
 ## Go deeper

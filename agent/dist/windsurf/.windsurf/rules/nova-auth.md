@@ -29,7 +29,7 @@ void renderDashboard(np::RenderContext& np) {
     np << "<div class='bento-card col-12'><h2>Welcome, " + user + "</h2></div>";
 }
 ```
-Full compilable source available in [`assets/auth_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-auth/assets/auth_example.cpp).
+Full compilable source available in [`assets/auth_example.cpp`](assets/auth_example.cpp).
 
 ## Steps
 1. **Initialize Auth Subsystem**:
@@ -91,4 +91,4 @@ nova.bat test
 The test suite verifies user authentication via `test-security-hardening.py`.
 
 ## Go deeper
-- [`references/security-policy.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-auth/references/security-policy.md): In-depth security policies, entropy rules, and password hashing standards.
+- [`references/security-policy.md`](references/security-policy.md): In-depth security policies, entropy rules, and password hashing standards.

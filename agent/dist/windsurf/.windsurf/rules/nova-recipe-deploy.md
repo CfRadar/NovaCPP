@@ -9,9 +9,9 @@ Use this recipe when taking a NovaCPP application from local development to prod
 
 ## Prerequisites
 - Working knowledge of:
-  - [`nova-server-config`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-server-config/SKILL.md): Environment variables and thread pool sizing.
-  - [`nova-sessions-state`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-sessions-state/SKILL.md): Redis state store clustering.
-  - [`nova-build-and-debug`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-build-and-debug/SKILL.md): CMake Release compilation.
+  - [`nova-server-config`](../nova-server-config/SKILL.md): Environment variables and thread pool sizing.
+  - [`nova-sessions-state`](../nova-sessions-state/SKILL.md): Redis state store clustering.
+  - [`nova-build-and-debug`](../nova-build-and-debug/SKILL.md): CMake Release compilation.
 
 ## Quick start
 ```dockerfile
@@ -56,7 +56,7 @@ CMD ["/app/NovaApp"]
    Scale worker pool threads according to assigned CPU quota:
    ```cpp
    size_t workers = std::max(2u, std::thread::hardware_concurrency());
-   np::WorkerPool::instance().resize(workers);
+   np::WorkerPool::defaultPool().resize(workers);
    ```
 5. **Enforce Non-Root Execution**:
    Run container processes under an unprivileged user (e.g. `USER guest` or `USER 10001`).
@@ -83,4 +83,4 @@ curl -i http://localhost:8080/healthz
 ```
 
 ## Go deeper
-- [`references/production-hardening.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-recipe-deploy/references/production-hardening.md): Kubernetes Deployment manifests, resource limits, and TLS ingress termination.
+- [`references/production-hardening.md`](references/production-hardening.md): Kubernetes Deployment manifests, resource limits, and TLS ingress termination.

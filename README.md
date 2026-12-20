@@ -9,7 +9,7 @@
   
   <p>
     <a href="https://github.com/CfRadar/NovaCPP/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="NovaCPP license" /></a>
-    <a href="https://www.npmjs.com/package/create-novacpp"><img src="https://img.shields.io/badge/version-4.0.1-blue.svg" alt="NovaCPP version" /></a>
+    <a href="https://www.npmjs.com/package/create-novacpp"><img src="https://img.shields.io/badge/version-4.0.2-blue.svg" alt="NovaCPP version" /></a>
     <a href="#"><img src="https://img.shields.io/badge/language-ISO%20C%2B%2B17-00599C.svg" alt="C++ version" /></a>
     <a href="#"><img src="https://img.shields.io/badge/build-passing-brightgreen.svg" alt="Build Status" /></a>
     <a href="#"><img src="https://img.shields.io/badge/RAM%20baseline-%3C%2035%20MB-success.svg" alt="RAM Baseline" /></a>

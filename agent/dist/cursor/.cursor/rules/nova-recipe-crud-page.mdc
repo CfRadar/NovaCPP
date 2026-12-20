@@ -9,105 +9,145 @@ alwaysApply: false
 <!-- symbols: Database, Component, RenderContext, NovaBuilder, SQLiteConnection -->
 
 ## When to use
-Use this recipe when creating a complete create, read, update, and delete (CRUD) management dashboard or table view with out-of-band DOM replacement in NovaCPP.
+Use this recipe when creating a complete create, read, update, and delete (CRUD) management dashboard or table view with surgical DOM replacement in NovaCPP.
 
 ## Prerequisites
 - Working knowledge of:
-  - [`nova-database`](nova-agent/skills/nova-database/SKILL.md): SQLite persistence and transactions.
-  - [`nova-routing-and-handlers`](nova-agent/skills/nova-routing-and-handlers/SKILL.md): Route and form registration.
-  - [`nova-ui-rendering`](nova-agent/skills/nova-ui-rendering/SKILL.md): Bento card component layout.
-  - [`nova-browser-client`](nova-agent/skills/nova-browser-client/SKILL.md): `nova-target`, `nova-form`, and `nova-click` DOM wiring.
+  - [`nova-project-structure`](../nova-project-structure/SKILL.md): Multi-file folder boundaries.
+  - [`nova-database`](../nova-database/SKILL.md): Parameterized Adaptive SQL queries.
+  - [`nova-routing-and-handlers`](../nova-routing-and-handlers/SKILL.md): Route and form registration.
+  - [`nova-ui-rendering`](../nova-ui-rendering/SKILL.md): Bento card component layout.
+  - [`nova-browser-client`](../nova-browser-client/SKILL.md): `nova-target`, `nova-form`, and `nova-click` DOM wiring.
 
 ## Quick start
-```cpp
-// 1. Create table schema
-Database::execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT);");
-
-// 2. Define UI component with surgical DOM target
-class ProjectsView : public np::Component {
-public:
-    ProjectsView() : np::Component("projects-card") {}
-    std::string render() override {
-        auto rows = Database::query("SELECT id, name FROM projects ORDER BY id DESC;");
-        std::string html = "<div class='bento-card col-12' id='projects-card'>";
-        html += "<form nova-form='create_project'><input name='name' placeholder='Project name'><button>Add</button></form>";
-        html += "<ul>";
-        for (const auto& r : rows) {
-            html += "<li>" + r.at("name") + " <button nova-click='delete_project' nova-id='" + r.at("id") + "'>Delete</button></li>";
-        }
-        html += "</ul></div>";
-        return html;
-    }
-};
-static ProjectsView s_projectsView;
-```
+Split every CRUD feature across four modular files:
+1. **`src/backend/ProjectsRepo.hpp`** — SQL schema + CRUD queries (no HTML).
+2. **`src/components/ProjectsCard.hpp`** — Reusable `np::Component` rendering the table and form.
+3. **`src/pages/ProjectsPage.hpp` + `.cpp`** — Mounts `ProjectsCard` and registers `np.onForm` / `np.onClick`.
+4. **`src/routes/ProjectRoutes.hpp` + `.cpp`** — Registers `/projects` and is called from `src/main.cpp`.
 
 ## Steps
-1. **Schema Initialization**:
-   In `src/backend/Database.cpp`, define table schema during server boot:
+1. **Repository (`src/backend/ProjectsRepo.hpp`)**:
    ```cpp
-   Database::execute(
-       "CREATE TABLE IF NOT EXISTS notes ("
-       "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
-       "  title TEXT NOT NULL,"
-       "  content TEXT NOT NULL"
-       ");"
-   );
-   ```
-2. **Component Declaration**:
-   Subclass `np::Component` with a stable identifier. Ensure the instance has static lifetime:
-   ```cpp
-   class NotesManager : public np::Component {
+   #pragma once
+   #include "backend/Database.hpp"
+   #include <map>
+   #include <string>
+   #include <vector>
+
+   class ProjectsRepo {
    public:
-       NotesManager() : np::Component("notes-manager") {}
-       std::string render() override;
-   };
-   static NotesManager s_notesComp;
-   ```
-3. **Form Handler (Create & Update)**:
-   Register the creation handler on `app`:
-   ```cpp
-   app.onForm("create_note", [](np::FormEvent e) {
-       std::string title = e.get("title");
-       std::string content = e.get("content");
-       if (!title.empty()) {
-           Database::execute("INSERT INTO notes (title, content) VALUES (?, ?);", title, content);
+       static void initSchema() {
+           Database::execute(
+               "CREATE TABLE IF NOT EXISTS projects ("
+               "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+               "  name TEXT NOT NULL"
+               ");"
+           );
        }
-   });
-   ```
-4. **Click Handler (Delete)**:
-   Register deletion by reading the clicked row ID:
-   ```cpp
-   app.onClick("delete_note", [](np::ClickEvent e) {
-       std::string id = e.id;
-       Database::execute("DELETE FROM notes WHERE id = ?;", id);
-   });
-   ```
-5. **Route Mounting**:
-   Include the component in `src/frontend/App.cpp`:
-   ```cpp
-   app.route("/notes", [](np::RenderContext& np) {
-       np << s_notesComp;
-   });
+       static std::vector<std::map<std::string, std::string>> listAll() {
+           return Database::query("SELECT id, name FROM projects ORDER BY id DESC;");
+       }
+       static void create(const std::string& name) {
+           if (!name.empty()) {
+               Database::execute("INSERT INTO projects (name) VALUES (?);", name);
+           }
+       }
+       static void removeById(const std::string& id) {
+           if (!id.empty()) {
+               Database::execute("DELETE FROM projects WHERE id = ?;", id);
+           }
+       }
+   };
    ```
 
+2. **Component (`src/components/ProjectsCard.hpp`)**:
+   ```cpp
+   #pragma once
+   #include "novacpp/html.hpp"
+   #include "backend/ProjectsRepo.hpp"
+
+   class ProjectsCard : public np::Component {
+   public:
+       ProjectsCard() : Component("projects-card") {}
+
+       void render(np::RenderContext& np) override {
+           auto rows = ProjectsRepo::listAll();
+           np << "<div class='bento-card col-12'>"
+              << "  <h3>Projects</h3>"
+              << "  <form nova-form='create_project' nova-target='projects-card'>"
+              << "    <input name='name' placeholder='Project name' required />"
+              << "    <button type='submit' class='btn-primary'>Add</button>"
+              << "  </form>"
+              << "  <ul>";
+           for (const auto& r : rows) {
+               std::string id = np::escapeHtml(r.at("id"));
+               std::string name = np::escapeHtml(r.at("name"));
+               np << "<li>" << name
+                  << " <button nova-click='delete_project_" << id << "' nova-target='projects-card'>Delete</button>"
+                  << "</li>";
+           }
+           np << "  </ul></div>";
+       }
+   };
+   ```
+
+3. **Page (`src/pages/ProjectsPage.cpp`)**:
+   ```cpp
+   #include "pages/ProjectsPage.hpp"
+   #include "components/ProjectsCard.hpp"
+   #include "backend/ProjectsRepo.hpp"
+
+   static ProjectsCard g_projectsCard;
+
+   void renderProjectsPage(np::RenderContext& np) {
+       np.onForm("create_project", [](const std::map<std::string, std::string>& data) {
+           if (data.count("name")) ProjectsRepo::create(data.at("name"));
+       });
+       for (const auto& r : ProjectsRepo::listAll()) {
+           std::string id = r.at("id");
+           np.onClick("delete_project_" + id, [id]() {
+               ProjectsRepo::removeById(id);
+           });
+       }
+       np << "<div class='bento-grid'>";
+       np.renderComponent(g_projectsCard);
+       np << "</div>";
+   }
+   ```
+
+4. **Route Wiring (`src/routes/ProjectRoutes.cpp` -> `src/main.cpp`)**:
+   ```cpp
+   #include "routes/ProjectRoutes.hpp"
+   #include "pages/ProjectsPage.hpp"
+   #include "backend/ProjectsRepo.hpp"
+
+   void registerProjectRoutes(np::NovaBuilder& app) {
+       ProjectsRepo::initSchema();
+       app.route("/projects", renderProjectsPage);
+   }
+   ```
+   Call `registerProjectRoutes(app);` from `src/main.cpp` before `app.listen(port)`.
+
 ## Rules
-- MUST allocate components in static or shared storage (`static MyComp c` or `std::shared_ptr<MyComp>`).
-- MUST use parameterized queries (`Database::execute("... ?", val)`) to prevent SQL injection.
-- ALWAYS give the component's root HTML element an `id` that matches the component constructor argument.
-- NEVER reload the full page for item deletion; use `nova-click` for seamless out-of-band swaps.
+- MUST split CRUD features across `src/backend/`, `src/components/`, `src/pages/`, and `src/routes/`.
+- MUST implement `void render(np::RenderContext& np) override` (never `std::string render()`).
+- MUST allocate components in static or shared storage (`static ProjectsCard g_card` or `std::shared_ptr<ProjectsCard>`).
+- MUST use parameterized queries (`Database::execute("... ?", val)`) and escape all rendered values with `np::escapeHtml(...)`.
+- NEVER reload the full page for item mutations; use `nova-target="projects-card"` for surgical swaps.
 
 ## Common mistakes
 | Symptom | Cause | Fix |
 |---|---|---|
-| Crash with `std::logic_error` on route | Component allocated on stack inside route lambda | Make component instance `static` or allocate with `std::make_shared` |
-| Table does not update after form submission | Form name does not match `onForm` registration | Verify `<form nova-form="name">` equals `app.onForm("name", ...)` |
-| Deleted item remains visible | Component root missing `id` matching constructor | Set `<div id="notes-manager">` on the outer card container |
+| Crash with `std::logic_error` on route | Component allocated on stack inside page function | Declare `static ProjectsCard g_projectsCard;` at file scope |
+| Form does not update component | Missing `nova-target` or mismatched `nova-form` name | Match `<form nova-form="create_project" nova-target="projects-card">` with `np.onForm("create_project", ...)` |
+| SQL or XSS injection | Unescaped strings in SQL or HTML | Use `?` parameters in `Database::execute` and `np::escapeHtml(...)` in HTML |
 
 ## Verify
-Verify table operations and DOM swapping:
+Build and test the CRUD route:
 ```bash
-curl -X POST http://localhost:8080/api/nova/form -d "action=create_note&title=Test"
+cmake --build build --target NovaCPP --parallel
+curl -i http://localhost:8080/projects
 ```
 
 ## Go deeper

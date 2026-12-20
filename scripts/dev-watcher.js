@@ -284,8 +284,8 @@ async function handleFileChange(filepath) {
         return;
     }
 
-    // 3. C++ Source changed (Incremental compile + Component Fast Refresh)
-    if (ext === '.cpp' || ext === '.hpp' || ext === '.h') {
+    // 3. C++ Source or CMakeLists.txt changed (Incremental compile + Component Fast Refresh)
+    if (ext === '.cpp' || ext === '.hpp' || ext === '.h' || basename === 'CMakeLists.txt') {
         if (isRebuilding) {
             pendingFile = filepath;
             return;
@@ -386,6 +386,13 @@ const rootPkg = path.join(ROOT_DIR, 'package.json');
 if (fs.existsSync(rootPkg)) {
     fs.watch(rootPkg, () => {
         scheduleFileChange(rootPkg);
+    });
+}
+
+const cmakeFile = path.join(ROOT_DIR, 'CMakeLists.txt');
+if (fs.existsSync(cmakeFile)) {
+    fs.watch(cmakeFile, () => {
+        scheduleFileChange(cmakeFile);
     });
 }
 

@@ -26,7 +26,6 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 ## CLI Scaffolder Flags
 
 The `create-novacpp` CLI supports the following flags:
-- `npx create-novacpp <project-name>`: Full showcase with Bento Grid, interactive components, and SQLite WAL database.
-- `npx create-novacpp <project-name> --minimal`: Clean starter template under 150 lines (`Boilerplate.cpp`).
+- `npx create-novacpp@latest <project-name>`: Scaffolds the modular multi-file starter (`src/components/`, `src/pages/`, `src/routes/`, `src/backend/`) with Adaptive SQL and AI agent skills.
 - `npx create-novacpp <project-name> --help`: Displays usage guide.
 

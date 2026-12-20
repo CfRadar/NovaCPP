@@ -43,7 +43,7 @@ int main() {
     return 0;
 }
 ```
-Full compilable source available in [`assets/config_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-server-config/assets/config_example.cpp).
+Full compilable source available in [`assets/config_example.cpp`](assets/config_example.cpp).
 
 ## Steps
 1. **Load Environment File**:
@@ -98,4 +98,4 @@ curl -i http://localhost:8080/healthz
 Expect HTTP 200 with payload `ok`.
 
 ## Go deeper
-- [`references/container-hardening.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-server-config/references/container-hardening.md): Production Dockerfile template, Kubernetes manifests, and non-root security.
+- [`references/container-hardening.md`](references/container-hardening.md): Production Dockerfile template, Kubernetes manifests, and non-root security.

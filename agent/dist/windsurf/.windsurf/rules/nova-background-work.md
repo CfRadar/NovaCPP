@@ -23,7 +23,7 @@ void handleLongComputation() {
     });
 }
 ```
-Full compilable source available in [`assets/worker_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-background-work/assets/worker_example.cpp).
+Full compilable source available in [`assets/worker_example.cpp`](assets/worker_example.cpp).
 
 ## Steps
 1. **Access the Global Thread Pool**:
@@ -92,4 +92,4 @@ nova.bat test
 Validates 1,000 background tasks dispatched in under 15ms via `simulate_worker_pool.exe`.
 
 ## Go deeper
-- [`references/worker-pool.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-background-work/references/worker-pool.md): Queue synchronization, condition variable signaling, and bounded backpressure.
+- [`references/worker-pool.md`](references/worker-pool.md): Queue synchronization, condition variable signaling, and bounded backpressure.

@@ -147,6 +147,21 @@ def validate_skill(skill_dir, skill_name, headers_cache, errors, warnings):
         if pat.search(content):
             errors.append(f"[{skill_name}] Gate 9 Failed: Potential credential or private key token detected in SKILL.md")
 
+    # 10. Portable Link Check (No Hardcoded Local file:/// Paths)
+    if "file:///" in content_no_code:
+        errors.append(f"[{skill_name}] Gate 10 Failed: Hardcoded local 'file:///' link detected; use relative links instead")
+
+    # 11. Stale/Invalid C++ Signature Check
+    stale_patterns = [
+        (r'std::string\s+render\s*\(\s*\)\s*override', "std::string render() override (use void render(np::RenderContext& np) override)"),
+        (r'\bnp::FormEvent\b', "np::FormEvent (use const std::map<std::string, std::string>& data)"),
+        (r'\bnp::ClickEvent\b', "np::ClickEvent (use []() callback)"),
+        (r'WorkerPool::instance\s*\(\s*\)', "WorkerPool::instance() (use np::WorkerPool::defaultPool())"),
+    ]
+    for pat, label in stale_patterns:
+        if re.search(pat, content):
+            errors.append(f"[{skill_name}] Gate 11 Failed: Stale/invalid API signature found: {label}")
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     agent_dir = os.path.abspath(os.path.join(script_dir, ".."))

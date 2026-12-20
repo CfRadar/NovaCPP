@@ -13,7 +13,7 @@ Use this skill when constructing AI agent architectures that require loops, iter
 
 ## Prerequisites
 - A NovaCPP project including `novacpp/nova.hpp` or `novacpp/graph.hpp`.
-- Thread pool initialized (`np::WorkerPool::instance()`).
+- Thread pool initialized (`np::WorkerPool::defaultPool()`).
 
 ## Quick start
 ```cpp

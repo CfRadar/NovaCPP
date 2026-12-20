@@ -75,4 +75,4 @@ Open developer tools Network tab, click a `nova-click` button, and inspect the r
 - Response Body: Partial HTML snippet starting with `<div id="<id>">` without `<!DOCTYPE html>`.
 
 ## Go deeper
-- [`references/wire-protocol.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-browser-client/references/wire-protocol.md): Detailed byte-level wire protocol specification for `nova.js`.
+- [`references/wire-protocol.md`](references/wire-protocol.md): Detailed byte-level wire protocol specification for `nova.js`.

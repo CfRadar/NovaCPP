@@ -41,7 +41,7 @@ void fetchExternalUserData() {
     }
 }
 ```
-Full compilable source available in [`assets/fetch_example.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-http-client/assets/fetch_example.cpp).
+Full compilable source available in [`assets/fetch_example.cpp`](assets/fetch_example.cpp).
 
 ## Steps
 1. **Executing a GET Request**:
@@ -103,4 +103,4 @@ nova.bat test
 The test suite validates outbound WinHTTP and OpenSSL engines via `simulate_fetch.exe`.
 
 ## Go deeper
-- [`references/fetch-api.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-http-client/references/fetch-api.md): Complete method signatures for `FetchResponse`, timeouts, and SSL certificate verification.
+- [`references/fetch-api.md`](references/fetch-api.md): Complete method signatures for `FetchResponse`, timeouts, and SSL certificate verification.

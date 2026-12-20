@@ -30,23 +30,21 @@ int main() {
     return 0;
 }
 ```
-Full compilable source available in [`assets/main_hello.cpp`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-getting-started/assets/main_hello.cpp).
+Full compilable source available in [`assets/main_hello.cpp`](assets/main_hello.cpp).
 
 ## Steps
 1. **Scaffold the Application**:
-   Run the CLI to generate a new application from the starter template:
+   Run the CLI to generate a new modular application:
    ```bash
-   npx create-novacpp my-app
+   npx create-novacpp@latest my-app
    cd my-app
    ```
-   For a minimal starting template under 150 lines, add `--minimal`:
-   ```bash
-   npx create-novacpp my-app --minimal
-   ```
-2. **Review Project Layout**:
-   - `src/main.cpp`: Backend HTTP server entrypoint, environment loader, and route registration.
-   - `src/frontend/App.cpp`: UI layout views, component instances, and event bindings.
-   - `src/backend/Database.cpp`: SQLite connection pool and schema migrations.
+2. **Review Modular Project Layout**:
+   - `src/main.cpp`: Thin server entrypoint (env loader, DB/Auth init, calls `registerPageRoutes` & `registerApiRoutes`).
+   - `src/components/`: Reusable `np::Component` subclasses (1 component per file).
+   - `src/pages/`: Page render functions composing components (1 page per file).
+   - `src/routes/`: Modular HTML and REST JSON route registrations.
+   - `src/backend/`: Adaptive SQL database layer (`Database.cpp`), `Auth.cpp`, and domain services.
    - `.env`: Local configuration file (copied automatically from `.env.example`).
 3. **Build and Run the Native Binary**:
    - Windows:
@@ -92,4 +90,4 @@ curl -i http://localhost:8080/api/ping
 Expect HTTP 200 with response payload `pong`.
 
 ## Go deeper
-- [`references/prerequisites.md`](file:///d:/ALL_USER_DATA/Nova/NovaCPP/agent/skills/nova-getting-started/references/prerequisites.md): Detailed toolchain, operating system requirements, and CMake generator flags.
+- [`references/prerequisites.md`](references/prerequisites.md): Detailed toolchain, operating system requirements, and CMake generator flags.
