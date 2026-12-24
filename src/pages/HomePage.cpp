@@ -25,7 +25,7 @@ void renderHomePage(np::RenderContext& np) {
             <div style="display:flex; align-items:center; gap:10px;">
                 <img src="/assets/NovaCPP.png" alt="NovaCPP" style="height:30px; width:auto;" />
                 <strong style="font-size:1.1rem; letter-spacing:-0.02em;">NovaCPP</strong>
-                <span class="badge badge-mint">v4.0</span>
+                <span class="badge badge-mint">v5.0</span>
             </div>
             <nav class="nova-navbar-nav">
                 <a href="https://nova-documentation.vercel.app/" target="_blank" rel="noopener" class="nova-nav-link">Docs</a>
@@ -47,7 +47,7 @@ void renderHomePage(np::RenderContext& np) {
         <section class="bento-card hero-card nova-starter-card col-12 nova-animate-in nova-delay-2" style="padding:36px 32px;">
             <div class="hero-content" style="display:flex; justify-content:space-between; align-items:center; gap:28px; width:100%;">
                 <div class="nova-hero-copy">
-                    <span class="badge badge-lavender" style="margin-bottom:14px; display:inline-block;">ISO C++17 &middot; ZERO-API MONOLITH &middot; ADAPTIVE SQL &middot; NOVAGRAPH AI</span>
+                    <span class="badge badge-lavender" style="margin-bottom:14px; display:inline-block;">ISO C++17 &middot; .NOVA SFCs &middot; 0MS SIGNALS &middot; ADAPTIVE SQL &middot; NOVAGRAPH AI</span>
                     <h1 style="margin:0 0 12px 0; font-size:2.4rem; line-height:1.15; letter-spacing:-0.03em;">
                         Your NovaCPP app is live.
                     </h1>
