@@ -103,6 +103,8 @@
                                 window.novaMorphInnerHtml(el, html);
                                 if (window.novaSetupPolling) window.novaSetupPolling();
                                 if (window.novaSetupWidgets) window.novaSetupWidgets(el);
+                                if (window.novaSetupStreams) window.novaSetupStreams(el);
+                                if (window.novaSetupSignals) window.novaSetupSignals(el);
                                 if (window.novaTriggerServerEffects) window.novaTriggerServerEffects(el);
                                 return;
                             }

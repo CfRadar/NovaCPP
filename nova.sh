@@ -94,8 +94,17 @@ case "$COMMAND" in
             exit 1
         fi
         ;;
+    add)
+        shift
+        if [ -f "scripts/novaui-registry.js" ] && command -v node > /dev/null 2>&1; then
+            node scripts/novaui-registry.js "$@"
+        else
+            echo "Error: Node.js and scripts/novaui-registry.js required to run add commands."
+            exit 1
+        fi
+        ;;
     *)
-        echo "Usage: ./nova.sh {run|build|test|clean|dev|agent}"
+        echo "Usage: ./nova.sh {run|build|test|clean|dev|agent|add}"
         exit 1
         ;;
 esac

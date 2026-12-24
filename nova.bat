@@ -10,6 +10,10 @@ if "%1"=="agent" (
     node scripts\agent-cli.js %2 %3 %4 %5
     exit /b %ERRORLEVEL%
 )
+if "%1"=="add" (
+    node scripts\novaui-registry.js %2 %3 %4 %5 %6
+    exit /b %ERRORLEVEL%
+)
 
 if not exist build\CMakeCache.txt (
     cmake -B build
@@ -61,4 +65,4 @@ if "%1"=="test" (
 )
 
 :usage
-echo Usage: nova [dev^|watch^|build [--release]^|run [--release]^|test^|clean^|agent]
+echo Usage: nova [dev^|watch^|build [--release]^|run [--release]^|test^|clean^|agent^|add ^<component^>]

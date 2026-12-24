@@ -219,3 +219,10 @@ export function runAddCommand(args, targetDir = process.cwd()) {
         console.log(`\n[NovaUI] Installed ${added} component(s). Include with #include "components/<File>.hpp".\n`);
     }
 }
+
+
+// Allow direct CLI invocation from nova.bat / nova.sh
+import { fileURLToPath } from 'url';
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    runAddCommand(process.argv.slice(2), process.cwd());
+}

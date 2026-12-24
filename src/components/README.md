@@ -1,35 +1,10 @@
 # NovaCPP Modular UI Components
 
-This directory is intended for modular, reusable UI components inheriting from `np::Component`.
+Place one reusable UI component per file in this directory — either as a C++17 header (`MyCard.hpp`) or as a native **`.nova` Single-File Component** (`MyCard.nova`, compiled automatically by `tools/nova_compiler.cpp` with zero Node.js required).
 
-## Component Lifecycle & Lifetime Safety Rule
-
-NovaCPP stores pointers to components for surgical DOM patch updates. Always ensure components have a stable lifetime:
-1. **Global or namespace scope**: `static MyComponent g_myComp;`
-2. **Static local scope**: Inside helper functions: `static MyComponent s_myComp;`
-3. **Heap allocation with shared ownership**: `np.renderComponent(std::make_shared<MyComponent>());`
-
-**Never instantiate components as local stack variables inside route handler functions.** Local stack allocation will trigger a lifetime violation exception.
-
-## Example Component Implementation
-
-```cpp
-#pragma once
-#include "../../novacpp/html.hpp"
-#include "../../novacpp/state.hpp"
-
-class ProfileCard : public np::Component {
-public:
-    ProfileCard() : Component("profile-card") {}
-
-    void render(np::RenderContext& np) override {
-        np << R"html(
-        <div class="bento-card col-6">
-            <h3>Developer Profile</h3>
-            <p>Welcome to NovaCPP!</p>
-        </div>
-        )html";
-    }
-};
-```
-
+- Install accessible 0ms NovaUI components anytime:
+  ```bash
+  npx create-novacpp add dialog tabs toast dropdown table
+  ```
+- **Lifetime Safety Rule:** Never allocate `np::Component` on the local stack inside a route function; use `static MyComp g_comp;` or `std::make_shared<MyComp>()`.
+- **Clean Includes:** Use `#include "novacpp/html.hpp"` and `#include "components/MyCard.hpp"` (CMake adds `src/` and `build/generated/` automatically).

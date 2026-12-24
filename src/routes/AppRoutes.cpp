@@ -10,6 +10,6 @@ void registerAppRoutes(np::NovaBuilder& app) {
     });
 
     app.json("/api/status", [](const httplib::Request&) -> np::JsonResponse {
-        return np::JsonResponse::ok(R"({"status":"online","version":"5.0.0","framework":"NovaCPP"})");
+        return np::JsonResponse::ok(R"({"status":"online","version":"5.0.1","framework":"NovaCPP"})");
     });
 }
