@@ -85,6 +85,9 @@ Full compilable source available in [`assets/config_example.cpp`](assets/config_
    ```
 5. **Multi-Stage Container Hardening**:
    Compile in a build container, copy the static binary to a clean minimal base, and run as non-root user `nova:nova` (UID 10001).
+6. **POSIX Multi-Process Crash Isolation & Dev Sanitizers (v5.0)**:
+   - Include `novacpp/supervisor.hpp` and wrap `app.listen(port)` inside `np::ProcessSupervisor::run({.workers = 4}, ...)` on Linux containers for NGINX-style worker crash isolation with automatic respawn and flap protection.
+   - Enable AddressSanitizer/UBSan during development via `cmake -B build -DNOVACPP_SANITIZERS=ON`.
 
 ## Rules
 - MUST invoke `np::loadEnv(".env");` at the start of `main.cpp`.

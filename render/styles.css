@@ -2152,3 +2152,189 @@ a.btn-secondary {
         transition: none !important;
     }
 }
+
+
+/* ==========================================================================
+   NOVAUI ACCESSIBLE COMPONENT KIT (Basecoat / shadcn-style, Zero React)
+   ========================================================================== */
+.novaui-dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.novaui-dialog {
+    width: 100%;
+    max-width: 460px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-medium);
+    border-radius: var(--radius-xl);
+    padding: 24px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+    animation: novaCardIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.novaui-dialog-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.novaui-dialog-header h3 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.novaui-dialog-desc {
+    margin: 0 0 20px 0;
+    color: var(--text-secondary);
+    font-size: 0.92rem;
+    line-height: 1.55;
+}
+
+.novaui-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.novaui-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 1.2rem;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.novaui-icon-btn:hover {
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+}
+
+.novaui-tablist {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    margin-bottom: 16px;
+}
+
+.novaui-tab {
+    padding: 7px 14px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.novaui-tab.active {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+}
+
+.novaui-tabpanel {
+    padding: 4px 2px;
+}
+
+.novaui-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 950;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-medium);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+    font-size: 0.9rem;
+    animation: novaCardIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.novaui-dropdown {
+    position: relative;
+    display: inline-block;
+}
+
+.novaui-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 180px;
+    z-index: 500;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-medium);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.novaui-dropdown-item {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.88rem;
+    cursor: pointer;
+}
+
+.novaui-dropdown-item:hover {
+    background: var(--bg-subtle);
+}
+
+.novaui-dropdown-item.novaui-danger {
+    color: #DC2626;
+}
+
+.novaui-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.novaui-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.novaui-table th,
+.novaui-table td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.novaui-table th {
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+}

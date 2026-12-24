@@ -284,8 +284,29 @@ async function handleFileChange(filepath) {
         return;
     }
 
-    // 3. C++ Source or CMakeLists.txt changed (Incremental compile + Component Fast Refresh)
-    if (ext === '.cpp' || ext === '.hpp' || ext === '.h' || basename === 'CMakeLists.txt') {
+    // 2b. .nova Single-File Component changed -> transpile with native C++17 nova_compiler
+    if (ext === '.nova') {
+        log('NOVA-SFC', `Component changed (${basename}) -> Transpiling .nova with native C++17 nova_compiler...`, CYAN);
+        try {
+            const isWin = process.platform === 'win32';
+            const exe = isWin ? 'nova_compiler.exe' : 'nova_compiler';
+            const compilerBin = [
+                path.join(ROOT_DIR, 'build', 'Debug', exe),
+                path.join(ROOT_DIR, 'build', 'Release', exe),
+                path.join(ROOT_DIR, 'build', exe)
+            ].find(p => fs.existsSync(p));
+            if (compilerBin) {
+                execSync(`"${compilerBin}" src build/generated render/dist/scoped.css`, { cwd: ROOT_DIR, stdio: 'inherit' });
+            }
+        } catch (e) {
+            log('NOVA-SFC', 'Transpile error: ' + e.message, RED);
+            await broadcastHMREvent('build-error', { error: e.message });
+            return;
+        }
+    }
+
+    // 3. C++ Source, .nova SFC, or CMakeLists.txt changed (Incremental compile + Component Fast Refresh)
+    if (ext === '.cpp' || ext === '.hpp' || ext === '.h' || ext === '.nova' || basename === 'CMakeLists.txt') {
         if (isRebuilding) {
             pendingFile = filepath;
             return;

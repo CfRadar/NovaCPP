@@ -21,8 +21,10 @@ NovaCPP is a high-performance, full-stack reactive ISO C++17 web and agentic AI 
 | Thin Server Entrypoint | `src/main.cpp` | `nova-project-structure` |
 | Page & REST Route Modules | `src/routes/*.hpp`, `src/routes/*.cpp` | `nova-routing-and-handlers` |
 | Full Page Views | `src/pages/*.hpp`, `src/pages/*.cpp` | `nova-ui-rendering` |
-| Reusable UI Components | `src/components/*.hpp`, `src/components/*.cpp` | `nova-ui-rendering` |
-| Browser Client & Wire Protocol | `render/nova.js`, `novacpp/html.hpp` | `nova-browser-client` |
+| Reusable UI Components & `.nova` SFCs | `src/components/*.hpp`, `src/components/*.nova` | `nova-ui-rendering` |
+| Browser Client, Signals & SSE Streams | `render/nova.js`, `novacpp/html.hpp` | `nova-browser-client` |
+| Native `.nova` C++17 SFC Compiler | `tools/nova_compiler.cpp` | `nova-ui-rendering` |
+| Multi-Process Watchdog & Sanitizers | `novacpp/supervisor.hpp`, `CMakeLists.txt` | `nova-server-config` |
 | Outbound HTTP REST Client | `novacpp/fetch.hpp` | `nova-http-client` |
 | Adaptive SQL Database & Pool | `src/backend/Database.*`, `novacpp/sql.hpp`, `novacpp/db_pool.hpp` | `nova-database` |
 | User Authentication & Sessions | `src/backend/Auth.*` | `nova-auth` |
@@ -407,6 +409,12 @@ Use this skill when configuring frontend event listeners, binding buttons withou
 | `nova-form` | `handler_name` | Intercepts `<form>` submit; serializes input fields into JSON payload; dispatches to `POST /nova/form/<handler_name>`. |
 | `nova-poll` | Milliseconds (e.g. `3000`) | Issues background `POST /nova/poll` with `X-Nova-Target`. Automatically throttles to >=15s when browser tab is hidden (`document.hidden`). |
 | `nova-link` | Boolean attribute | Intercepts `<a>` clicks for client-side SPA navigation without full browser reload. Dispatches `POST /nova/navigate`. |
+| `nova-signals` | JSON object (`'{"open":false}'`) | Declares scoped 0ms client-side reactive signals (modals, tabs, filters, counters) without server round-trips. |
+| `nova-show` / `nova-text` / `nova-bind` / `nova-class` | Safe expression (`open`, `tab === 'home'`) | Zero-latency reactive DOM bindings powered by `nova-signals` (no `eval()`). |
+| `nova-on-click` | Assignment (`open = !open`) | Instant 0ms local signal mutation in the browser (no HTTP request). |
+| `nova-optimistic` | Assignment (`likes = likes + 1`) | Pairs with `nova-click`: applies 0ms optimistic update, sends `X-Nova-Signals` header, and automatically rolls back on server error. |
+| `nova-transition` | Boolean attribute | Wraps surgical DOM swaps in native `document.startViewTransition` when supported. |
+| `nova-stream` | SSE endpoint URL (`/api/chat/stream`) | Opens an `EventSource` listening for `stream-token`, `node-start`, `node-end`, `tool-update`, `stream-swap`, and `signal-patch`. |
 
 ## Multi-Target Surgical Updates
 When `nova-target="comp-a, comp-b"` is specified:
@@ -1765,6 +1773,9 @@ Full compilable source available in [`assets/config_example.cpp`](assets/config_
    ```
 5. **Multi-Stage Container Hardening**:
    Compile in a build container, copy the static binary to a clean minimal base, and run as non-root user `nova:nova` (UID 10001).
+6. **POSIX Multi-Process Crash Isolation & Dev Sanitizers (v5.0)**:
+   - Include `novacpp/supervisor.hpp` and wrap `app.listen(port)` inside `np::ProcessSupervisor::run({.workers = 4}, ...)` on Linux containers for NGINX-style worker crash isolation with automatic respawn and flap protection.
+   - Enable AddressSanitizer/UBSan during development via `cmake -B build -DNOVACPP_SANITIZERS=ON`.
 
 ## Rules
 - MUST invoke `np::loadEnv(".env");` at the start of `main.cpp`.
@@ -2273,6 +2284,12 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
    ```cpp
    np.onClick("refresh_metrics", []() { /* update state */ });
    ```
+5. **Single-File `.nova` Components & NovaUI Kit (v5.0)**:
+   - Author `.nova` files in `src/components/` (`<cpp>`, `<template id="..." props="...">`, `{{ autoEscaped }}`, `@if`/`@for`, `<style scoped>`) — compiled automatically by the native C++17 `nova_compiler` (zero Node.js required) into `build/generated/*.nova.hpp`.
+   - Scaffold accessible, 0ms-interactive NovaUI components with:
+     ```bash
+     npx create-novacpp add dialog tabs toast dropdown table
+     ```
 
 ## Rules
 - MUST place each reusable `np::Component` in its own file under `src/components/` and each page view in `src/pages/`.

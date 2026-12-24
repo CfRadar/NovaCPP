@@ -56,6 +56,12 @@ Use this skill when configuring frontend event listeners, binding buttons withou
 | `nova-form` | `handler_name` | Intercepts `<form>` submit; serializes input fields into JSON payload; dispatches to `POST /nova/form/<handler_name>`. |
 | `nova-poll` | Milliseconds (e.g. `3000`) | Issues background `POST /nova/poll` with `X-Nova-Target`. Automatically throttles to >=15s when browser tab is hidden (`document.hidden`). |
 | `nova-link` | Boolean attribute | Intercepts `<a>` clicks for client-side SPA navigation without full browser reload. Dispatches `POST /nova/navigate`. |
+| `nova-signals` | JSON object (`'{"open":false}'`) | Declares scoped 0ms client-side reactive signals (modals, tabs, filters, counters) without server round-trips. |
+| `nova-show` / `nova-text` / `nova-bind` / `nova-class` | Safe expression (`open`, `tab === 'home'`) | Zero-latency reactive DOM bindings powered by `nova-signals` (no `eval()`). |
+| `nova-on-click` | Assignment (`open = !open`) | Instant 0ms local signal mutation in the browser (no HTTP request). |
+| `nova-optimistic` | Assignment (`likes = likes + 1`) | Pairs with `nova-click`: applies 0ms optimistic update, sends `X-Nova-Signals` header, and automatically rolls back on server error. |
+| `nova-transition` | Boolean attribute | Wraps surgical DOM swaps in native `document.startViewTransition` when supported. |
+| `nova-stream` | SSE endpoint URL (`/api/chat/stream`) | Opens an `EventSource` listening for `stream-token`, `node-start`, `node-end`, `tool-update`, `stream-swap`, and `signal-patch`. |
 
 ## Multi-Target Surgical Updates
 When `nova-target="comp-a, comp-b"` is specified:

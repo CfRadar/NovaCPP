@@ -21,8 +21,10 @@ NovaCPP is a high-performance, full-stack reactive ISO C++17 web and agentic AI 
 | Thin Server Entrypoint | `src/main.cpp` | `nova-project-structure` |
 | Page & REST Route Modules | `src/routes/*.hpp`, `src/routes/*.cpp` | `nova-routing-and-handlers` |
 | Full Page Views | `src/pages/*.hpp`, `src/pages/*.cpp` | `nova-ui-rendering` |
-| Reusable UI Components | `src/components/*.hpp`, `src/components/*.cpp` | `nova-ui-rendering` |
-| Browser Client & Wire Protocol | `render/nova.js`, `novacpp/html.hpp` | `nova-browser-client` |
+| Reusable UI Components & `.nova` SFCs | `src/components/*.hpp`, `src/components/*.nova` | `nova-ui-rendering` |
+| Browser Client, Signals & SSE Streams | `render/nova.js`, `novacpp/html.hpp` | `nova-browser-client` |
+| Native `.nova` C++17 SFC Compiler | `tools/nova_compiler.cpp` | `nova-ui-rendering` |
+| Multi-Process Watchdog & Sanitizers | `novacpp/supervisor.hpp`, `CMakeLists.txt` | `nova-server-config` |
 | Outbound HTTP REST Client | `novacpp/fetch.hpp` | `nova-http-client` |
 | Adaptive SQL Database & Pool | `src/backend/Database.*`, `novacpp/sql.hpp`, `novacpp/db_pool.hpp` | `nova-database` |
 | User Authentication & Sessions | `src/backend/Auth.*` | `nova-auth` |

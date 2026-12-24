@@ -329,6 +329,8 @@ function applyDomUpdates(html, targetId, isMultiTarget) {
                 morphInnerHtml(el, tpl.innerHTML);
                 setupPolling();
                 setupWidgets(el);
+                setupStreams(el);
+                setupSignals(el);
                 triggerServerEffects(el);
             }
         });
@@ -341,6 +343,8 @@ function applyDomUpdates(html, targetId, isMultiTarget) {
             morphInnerHtml(el, html);
             setupPolling();
             setupWidgets(el);
+            setupStreams(el);
+            setupSignals(el);
             triggerServerEffects(el);
         } else {
             console.error('NovaCPP: Target component ' + targetId + ' not found in DOM.');
@@ -351,6 +355,8 @@ function applyDomUpdates(html, targetId, isMultiTarget) {
             morphInnerHtml(root, html);
             setupPolling();
             setupWidgets(root);
+            setupStreams(root);
+            setupSignals(root);
             triggerServerEffects(root);
             setupSwipeGestures();
             updateSwipeUi();
@@ -666,7 +672,7 @@ document.addEventListener('click', async (e) => {
         }
     }
 
-    // 3. Intercept component interactions (with nova-confirm + loading state + double-click lock)
+    // 3. Intercept component interactions (with nova-confirm + nova-optimistic + loading state + double-click lock)
     const clickEl = e.target.closest('[nova-click]');
     if (clickEl) {
         const confirmMsg = clickEl.getAttribute('nova-confirm');
@@ -675,6 +681,18 @@ document.addEventListener('click', async (e) => {
 
         const actionName = clickEl.getAttribute('nova-click');
         const targetId = clickEl.getAttribute('nova-target');
+        const optimisticExpr = clickEl.getAttribute('nova-optimistic');
+
+        // Snapshot & apply 0ms optimistic signal mutation if configured
+        let optimisticScope = null;
+        let optimisticSnapshot = null;
+        if (optimisticExpr && typeof window._novaApplySignalExpr === 'function') {
+            optimisticScope = window._novaFindSignalScope(clickEl);
+            if (optimisticScope && optimisticScope._novaSignals) {
+                optimisticSnapshot = { ...optimisticScope._novaSignals };
+                window._novaApplySignalExpr(optimisticScope, optimisticExpr);
+            }
+        }
 
         clickEl.dataset.novaBusy = '1';
         clickEl.classList.add('nova-loading');
@@ -683,6 +701,12 @@ document.addEventListener('click', async (e) => {
         try {
             const headers = {};
             if (targetId) headers['X-Nova-Target'] = targetId;
+            if (typeof window._novaCollectSignals === 'function') {
+                const sigs = window._novaCollectSignals(clickEl);
+                if (sigs && Object.keys(sigs).length > 0) {
+                    headers['X-Nova-Signals'] = JSON.stringify(sigs);
+                }
+            }
 
             const response = await fetch('/nova/action/' + actionName, {
                 method: 'POST',
@@ -693,11 +717,26 @@ document.addEventListener('click', async (e) => {
             if (response.ok) {
                 const isMulti = response.headers.get('X-Nova-Multi-Target') === 'true';
                 const html = await response.text();
-                applyDomUpdates(html, targetId, isMulti);
+                const useTransition = clickEl.hasAttribute('nova-transition');
+                const apply = () => applyDomUpdates(html, targetId, isMulti);
+                if (useTransition && typeof window._novaRunViewTransition === 'function') {
+                    window._novaRunViewTransition(apply);
+                } else {
+                    apply();
+                }
             } else {
+                // Automatic optimistic rollback on server rejection
+                if (optimisticScope && optimisticSnapshot) {
+                    optimisticScope._novaSignals = optimisticSnapshot;
+                    window._novaRenderSignals(optimisticScope);
+                }
                 console.error('NovaCPP action failed:', response.status);
             }
         } catch (error) {
+            if (optimisticScope && optimisticSnapshot) {
+                optimisticScope._novaSignals = optimisticSnapshot;
+                window._novaRenderSignals(optimisticScope);
+            }
             console.error('NovaCPP fetch error:', error);
         } finally {
             delete clickEl.dataset.novaBusy;
@@ -706,3 +745,292 @@ document.addEventListener('click', async (e) => {
         }
     }
 });
+
+
+// ============================================================================
+// REAL-TIME SSE STREAMING & SURGICAL DOM HYDRATION ([nova-stream])
+// Connects declarative [nova-stream="/api/..."] elements via EventSource and
+// handles stream-token, node-start, node-end, tool-update, and stream-swap.
+// ============================================================================
+const _novaStreams = new Map();
+
+function setupStreams(scope = document) {
+    const streamEls = scope.querySelectorAll('[nova-stream]');
+    streamEls.forEach(el => {
+        const url = el.getAttribute('nova-stream');
+        if (!url || el.dataset.novaStreamBound === url) return;
+        el.dataset.novaStreamBound = url;
+
+        if (_novaStreams.has(el)) {
+            try { _novaStreams.get(el).close(); } catch (_) {}
+        }
+
+        const es = new EventSource(url);
+        _novaStreams.set(el, es);
+
+        const statusEl = el.querySelector('[data-nova-stream-status]') ||
+            (el.id ? document.querySelector(`[data-nova-stream-status-for="${el.id}"]`) : null);
+
+        es.addEventListener('stream-token', (ev) => {
+            const outputEl = el.querySelector('[data-nova-stream-output]') || el;
+            let token = ev.data || '';
+            try {
+                const parsed = JSON.parse(token);
+                if (parsed && typeof parsed.token === 'string') token = parsed.token;
+                else if (parsed && typeof parsed.content === 'string') token = parsed.content;
+            } catch (_) {}
+            outputEl.appendChild(document.createTextNode(token));
+            el.dispatchEvent(new CustomEvent('nova:stream-token', { detail: { token, raw: ev.data }, bubbles: true }));
+        });
+
+        es.addEventListener('node-start', (ev) => {
+            if (statusEl) statusEl.textContent = ev.data || 'Running...';
+            el.dispatchEvent(new CustomEvent('nova:node-start', { detail: ev.data, bubbles: true }));
+        });
+
+        es.addEventListener('node-end', (ev) => {
+            if (statusEl) statusEl.textContent = '';
+            el.dispatchEvent(new CustomEvent('nova:node-end', { detail: ev.data, bubbles: true }));
+        });
+
+        es.addEventListener('tool-update', (ev) => {
+            el.dispatchEvent(new CustomEvent('nova:tool-update', { detail: ev.data, bubbles: true }));
+        });
+
+        es.addEventListener('stream-swap', (ev) => {
+            try {
+                const payload = JSON.parse(ev.data);
+                const targetId = payload.target || el.getAttribute('nova-target') || el.id;
+                const html = payload.html || payload.content || '';
+                if (targetId && html) {
+                    applyDomUpdates(html, targetId, false);
+                }
+            } catch (_) {
+                if (el.id) applyDomUpdates(ev.data, el.id, false);
+            }
+        });
+
+        es.addEventListener('signal-patch', (ev) => {
+            try {
+                const payload = JSON.parse(ev.data);
+                const targetEl = payload.target ? document.getElementById(payload.target) : el;
+                const scopeEl = window._novaFindSignalScope ? window._novaFindSignalScope(targetEl) : null;
+                if (scopeEl && scopeEl._novaSignals && payload.patch && typeof payload.patch === 'object') {
+                    Object.assign(scopeEl._novaSignals, payload.patch);
+                    window._novaRenderSignals(scopeEl);
+                }
+            } catch (_) {}
+        });
+
+        es.onerror = () => {
+            // Browser EventSource handles automatic reconnect
+        };
+    });
+}
+
+window.novaSetupStreams = setupStreams;
+document.addEventListener('DOMContentLoaded', () => setupStreams(document));
+
+
+// ============================================================================
+// NOVA SIGNALS v5 — ZERO-LATENCY CLIENT REACTIVITY & VIEW TRANSITIONS
+// Datastar-inspired fine-grained client signals: nova-signals, nova-show,
+// nova-text, nova-bind, nova-class, nova-on-click, nova-optimistic.
+// Zero eval() — uses a safe, deterministic expression parser.
+// ============================================================================
+function _novaRunViewTransition(fn) {
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReduced && typeof document.startViewTransition === 'function') {
+        document.startViewTransition(fn);
+    } else {
+        fn();
+    }
+}
+window._novaRunViewTransition = _novaRunViewTransition;
+
+function _novaFindSignalScope(el) {
+    return el && el.closest ? el.closest('[nova-signals]') : null;
+}
+window._novaFindSignalScope = _novaFindSignalScope;
+
+function _novaCollectSignals(el) {
+    const merged = {};
+    let cur = el && el.closest ? el.closest('[nova-signals]') : null;
+    const chain = [];
+    while (cur) {
+        chain.unshift(cur);
+        cur = cur.parentElement ? cur.parentElement.closest('[nova-signals]') : null;
+    }
+    chain.forEach(node => {
+        if (node._novaSignals) Object.assign(merged, node._novaSignals);
+    });
+    return merged;
+}
+window._novaCollectSignals = _novaCollectSignals;
+
+function _novaParseLiteral(raw, state) {
+    const t = raw.trim();
+    if (t === 'true') return true;
+    if (t === 'false') return false;
+    if (t === 'null') return null;
+    if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) {
+        return t.slice(1, -1);
+    }
+    if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+    if (t.startsWith('!')) return !_novaEvalExpr(t.slice(1), state);
+    if (Object.prototype.hasOwnProperty.call(state, t)) return state[t];
+    return undefined;
+}
+
+function _novaEvalExpr(expr, state) {
+    const s = String(expr || '').trim();
+    if (!s) return undefined;
+
+    // Comparisons: ===, !==, >=, <=, >, <
+    for (const op of ['===', '!==', '>=', '<=', '>', '<']) {
+        const idx = s.indexOf(op);
+        if (idx !== -1) {
+            const lhs = _novaEvalExpr(s.slice(0, idx), state);
+            const rhs = _novaEvalExpr(s.slice(idx + op.length), state);
+            if (op === '===') return lhs === rhs;
+            if (op === '!==') return lhs !== rhs;
+            if (op === '>=') return lhs >= rhs;
+            if (op === '<=') return lhs <= rhs;
+            if (op === '>')  return lhs > rhs;
+            if (op === '<')  return lhs < rhs;
+        }
+    }
+
+    // Simple binary arithmetic: + and -
+    const plusIdx = s.indexOf(' + ');
+    if (plusIdx !== -1) {
+        const a = _novaEvalExpr(s.slice(0, plusIdx), state);
+        const b = _novaEvalExpr(s.slice(plusIdx + 3), state);
+        return (typeof a === 'number' && typeof b === 'number') ? a + b : String(a ?? '') + String(b ?? '');
+    }
+    const minusIdx = s.indexOf(' - ');
+    if (minusIdx !== -1) {
+        return Number(_novaEvalExpr(s.slice(0, minusIdx), state)) - Number(_novaEvalExpr(s.slice(minusIdx + 3), state));
+    }
+
+    return _novaParseLiteral(s, state);
+}
+
+function _novaApplySignalExpr(scopeEl, expr) {
+    if (!scopeEl || !scopeEl._novaSignals) return;
+    const stmts = String(expr || '').split(';').map(x => x.trim()).filter(Boolean);
+    const merged = _novaCollectSignals(scopeEl);
+
+    stmts.forEach(stmt => {
+        const eqIdx = stmt.indexOf('=');
+        if (eqIdx > 0 && stmt[eqIdx - 1] !== '!' && stmt[eqIdx - 1] !== '=' && stmt[eqIdx + 1] !== '=') {
+            const key = stmt.slice(0, eqIdx).trim();
+            const rhs = stmt.slice(eqIdx + 1).trim();
+            const val = _novaEvalExpr(rhs, merged);
+            scopeEl._novaSignals[key] = val;
+            merged[key] = val;
+        }
+    });
+    _novaRenderSignals(scopeEl);
+}
+window._novaApplySignalExpr = _novaApplySignalExpr;
+
+function _novaRenderSignals(scopeEl) {
+    if (!scopeEl || !scopeEl._novaSignals) return;
+    const state = _novaCollectSignals(scopeEl);
+
+    // nova-show
+    scopeEl.querySelectorAll('[nova-show]').forEach(el => {
+        const visible = Boolean(_novaEvalExpr(el.getAttribute('nova-show'), state));
+        el.hidden = !visible;
+        el.style.display = visible ? '' : 'none';
+    });
+
+    // nova-text
+    scopeEl.querySelectorAll('[nova-text]').forEach(el => {
+        const val = _novaEvalExpr(el.getAttribute('nova-text'), state);
+        if (val !== undefined) el.textContent = String(val);
+    });
+
+    // nova-bind (sync state -> input)
+    scopeEl.querySelectorAll('[nova-bind]').forEach(el => {
+        const key = el.getAttribute('nova-bind').trim();
+        if (!Object.prototype.hasOwnProperty.call(state, key)) return;
+        if (el.type === 'checkbox') {
+            el.checked = Boolean(state[key]);
+        } else if (document.activeElement !== el) {
+            el.value = state[key] == null ? '' : String(state[key]);
+        }
+    });
+
+    // nova-class="active:tab === 'home'; highlight:count > 0"
+    scopeEl.querySelectorAll('[nova-class]').forEach(el => {
+        const pairs = el.getAttribute('nova-class').split(';').map(x => x.trim()).filter(Boolean);
+        pairs.forEach(pair => {
+            const colon = pair.indexOf(':');
+            if (colon > 0) {
+                const cls = pair.slice(0, colon).trim();
+                const cond = pair.slice(colon + 1).trim();
+                el.classList.toggle(cls, Boolean(_novaEvalExpr(cond, state)));
+            }
+        });
+    });
+}
+window._novaRenderSignals = _novaRenderSignals;
+
+function setupSignals(root = document) {
+    const scopes = [];
+    if (root && root.hasAttribute && root.hasAttribute('nova-signals')) scopes.push(root);
+    if (root && root.querySelectorAll) {
+        root.querySelectorAll('[nova-signals]').forEach(el => scopes.push(el));
+    }
+
+    scopes.forEach(scopeEl => {
+        if (!scopeEl._novaSignals) {
+            try {
+                scopeEl._novaSignals = JSON.parse(scopeEl.getAttribute('nova-signals') || '{}');
+            } catch (e) {
+                console.error('[NovaCPP] Invalid nova-signals JSON:', e);
+                scopeEl._novaSignals = {};
+            }
+        }
+
+        // Wire two-way input bindings once
+        scopeEl.querySelectorAll('[nova-bind]').forEach(el => {
+            if (el.dataset.novaBindReady === '1') return;
+            el.dataset.novaBindReady = '1';
+            const key = el.getAttribute('nova-bind').trim();
+            const evt = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+            el.addEventListener(evt, () => {
+                scopeEl._novaSignals[key] = (el.type === 'checkbox') ? el.checked : el.value;
+                _novaRenderSignals(scopeEl);
+            });
+        });
+
+        _novaRenderSignals(scopeEl);
+    });
+}
+
+// Delegated 0ms client click handler for [nova-on-click]
+document.addEventListener('click', (e) => {
+    const el = e.target.closest('[nova-on-click]');
+    if (!el) return;
+    const scopeEl = _novaFindSignalScope(el);
+    if (scopeEl) {
+        _novaApplySignalExpr(scopeEl, el.getAttribute('nova-on-click'));
+    }
+});
+
+// Close [nova-signals] dialogs cleanly on Escape key
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('[nova-signals]').forEach(scopeEl => {
+        if (scopeEl._novaSignals && scopeEl._novaSignals.open === true) {
+            scopeEl._novaSignals.open = false;
+            _novaRenderSignals(scopeEl);
+        }
+    });
+});
+
+window.novaSetupSignals = setupSignals;
+document.addEventListener('DOMContentLoaded', () => setupSignals(document));

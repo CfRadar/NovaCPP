@@ -1,6 +1,6 @@
 {
   "name": "create-novacpp",
-  "version": "4.0.4",
+  "version": "5.0.0",
   "description": "Scaffold a modern, full-stack C++17 web and agentic AI application with NovaCPP",
   "license": "MIT",
   "author": "Anurag Yadav (CfRadar)",

@@ -7,6 +7,7 @@ import { execSync } from "child_process";
 import chalk from "chalk";
 import ora from "ora";
 import { runAgentCommand } from "../NovaCPP/scripts/agent-cli.js";
+import { runAddCommand } from "../NovaCPP/scripts/novaui-registry.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,12 @@ const rawArgs = process.argv.slice(2);
 // Handle 'agent' subcommands directly
 if (rawArgs[0] === "agent") {
     await runAgentCommand(rawArgs.slice(1), process.cwd());
+    process.exit(0);
+}
+
+// Handle 'add' subcommand for NovaUI components (like shadcn add)
+if (rawArgs[0] === "add") {
+    runAddCommand(rawArgs.slice(1), process.cwd());
     process.exit(0);
 }
 

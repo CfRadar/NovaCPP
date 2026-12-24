@@ -105,7 +105,7 @@ public:
 
 private:
     Broadcaster m_broadcaster;
-    std::vector<Listener> m_subscribers;
+    std::shared_ptr<const std::vector<Listener>> m_subscribers = std::make_shared<const std::vector<Listener>>();
     std::vector<StreamMessage> m_history;
     mutable std::mutex m_mtx;
 
@@ -143,35 +143,39 @@ public:
 
     void subscribe(Listener listener) {
         std::lock_guard<std::mutex> lock(m_mtx);
-        m_subscribers.push_back(std::move(listener));
+        auto next = std::make_shared<std::vector<Listener>>(*m_subscribers);
+        next->push_back(std::move(listener));
+        m_subscribers = std::move(next);
     }
 
     void clearSubscribers() {
         std::lock_guard<std::mutex> lock(m_mtx);
-        m_subscribers.clear();
+        m_subscribers = std::make_shared<const std::vector<Listener>>();
     }
 
     size_t subscriberCount() const {
         std::lock_guard<std::mutex> lock(m_mtx);
-        return m_subscribers.size();
+        return m_subscribers->size();
     }
 
     void emit(const StreamMessage& msg) {
-        std::vector<Listener> subsCopy;
+        std::shared_ptr<const std::vector<Listener>> subsSnap;
         Broadcaster broadcasterCopy;
         {
             std::lock_guard<std::mutex> lock(m_mtx);
             m_history.push_back(msg);
-            subsCopy = m_subscribers;
-            broadcasterCopy = m_broadcaster;
+            subsSnap = m_subscribers;
+            if (m_broadcaster) broadcasterCopy = m_broadcaster;
         }
 
         if (broadcasterCopy) {
             broadcasterCopy(msg.eventName(), msg.payload);
         }
 
-        for (auto& sub : subsCopy) {
-            if (sub) sub(msg);
+        if (subsSnap) {
+            for (const auto& sub : *subsSnap) {
+                if (sub) sub(msg);
+            }
         }
     }
 

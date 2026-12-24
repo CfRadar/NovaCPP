@@ -110,6 +110,12 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
    ```cpp
    np.onClick("refresh_metrics", []() { /* update state */ });
    ```
+5. **Single-File `.nova` Components & NovaUI Kit (v5.0)**:
+   - Author `.nova` files in `src/components/` (`<cpp>`, `<template id="..." props="...">`, `{{ autoEscaped }}`, `@if`/`@for`, `<style scoped>`) — compiled automatically by the native C++17 `nova_compiler` (zero Node.js required) into `build/generated/*.nova.hpp`.
+   - Scaffold accessible, 0ms-interactive NovaUI components with:
+     ```bash
+     npx create-novacpp add dialog tabs toast dropdown table
+     ```
 
 ## Rules
 - MUST place each reusable `np::Component` in its own file under `src/components/` and each page view in `src/pages/`.
