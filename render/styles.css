@@ -1001,12 +1001,16 @@ button {
                 border-color var(--transition-fast), 
                 transform var(--transition-fast), 
                 box-shadow var(--transition-fast);
-    flex: 1;
     text-align: center;
     display: inline-flex;
     justify-content: center;
     align-items: center;
     gap: 6px;
+}
+
+.btn-group button,
+.card-actions button {
+    flex: 1;
 }
 
 button:active {
@@ -1905,7 +1909,9 @@ body,
 }
 
 .nova-animate-in {
-    animation: novaCardIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    /* Use backwards (not both) so transform is released after entrance and never
+       creates a containing block that traps position:fixed modals like NovaDialog. */
+    animation: novaCardIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .nova-delay-1 { animation-delay: 0.04s; }

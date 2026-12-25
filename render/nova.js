@@ -617,6 +617,13 @@ document.addEventListener('submit', async (e) => {
     form.setAttribute('aria-busy', 'true');
     if (submitBtn) submitBtn.disabled = true;
 
+    const loadingSignal = form.getAttribute('nova-loading-signal');
+    const formSignalScope = typeof window._novaFindSignalScope === 'function' ? window._novaFindSignalScope(form) : null;
+    if (loadingSignal && formSignalScope && formSignalScope._novaSignals) {
+        formSignalScope._novaSignals[loadingSignal] = true;
+        window._novaRenderSignals(formSignalScope);
+    }
+
     try {
         const headers = { 'Content-Type': 'application/json' };
         if (targetId) headers['X-Nova-Target'] = targetId;
@@ -642,6 +649,18 @@ document.addEventListener('submit', async (e) => {
         form.classList.remove('nova-loading');
         form.removeAttribute('aria-busy');
         if (submitBtn) submitBtn.disabled = false;
+        if (formSignalScope && formSignalScope._novaSignals) {
+            let changed = false;
+            if (loadingSignal && formSignalScope._novaSignals[loadingSignal] === true) {
+                formSignalScope._novaSignals[loadingSignal] = false;
+                changed = true;
+            }
+            if (formSignalScope._novaSignals.sending === true) {
+                formSignalScope._novaSignals.sending = false;
+                changed = true;
+            }
+            if (changed) window._novaRenderSignals(formSignalScope);
+        }
     }
 });
 
@@ -882,13 +901,55 @@ function _novaParseLiteral(raw, state) {
     return undefined;
 }
 
+function _novaIndexOfOutsideQuotes(str, op) {
+    let quote = null;
+    for (let i = 0; i <= str.length - op.length; i++) {
+        const ch = str[i];
+        if (quote) {
+            if (ch === '\\') { i++; continue; }
+            if (ch === quote) quote = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') {
+            quote = ch;
+            continue;
+        }
+        if (str.startsWith(op, i)) return i;
+    }
+    return -1;
+}
+
+function _novaSplitOutsideQuotes(str, sep) {
+    const parts = [];
+    let quote = null;
+    let start = 0;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (quote) {
+            if (ch === '\\') { i++; continue; }
+            if (ch === quote) quote = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') {
+            quote = ch;
+            continue;
+        }
+        if (ch === sep) {
+            parts.push(str.slice(start, i));
+            start = i + 1;
+        }
+    }
+    parts.push(str.slice(start));
+    return parts;
+}
+
 function _novaEvalExpr(expr, state) {
     const s = String(expr || '').trim();
     if (!s) return undefined;
 
-    // Comparisons: ===, !==, >=, <=, >, <
+    // Comparisons: ===, !==, >=, <=, >, < (quote-aware so operators inside strings are preserved)
     for (const op of ['===', '!==', '>=', '<=', '>', '<']) {
-        const idx = s.indexOf(op);
+        const idx = _novaIndexOfOutsideQuotes(s, op);
         if (idx !== -1) {
             const lhs = _novaEvalExpr(s.slice(0, idx), state);
             const rhs = _novaEvalExpr(s.slice(idx + op.length), state);
@@ -901,14 +962,14 @@ function _novaEvalExpr(expr, state) {
         }
     }
 
-    // Simple binary arithmetic: + and -
-    const plusIdx = s.indexOf(' + ');
+    // Simple binary arithmetic: + and - (quote-aware)
+    const plusIdx = _novaIndexOfOutsideQuotes(s, ' + ');
     if (plusIdx !== -1) {
         const a = _novaEvalExpr(s.slice(0, plusIdx), state);
         const b = _novaEvalExpr(s.slice(plusIdx + 3), state);
         return (typeof a === 'number' && typeof b === 'number') ? a + b : String(a ?? '') + String(b ?? '');
     }
-    const minusIdx = s.indexOf(' - ');
+    const minusIdx = _novaIndexOfOutsideQuotes(s, ' - ');
     if (minusIdx !== -1) {
         return Number(_novaEvalExpr(s.slice(0, minusIdx), state)) - Number(_novaEvalExpr(s.slice(minusIdx + 3), state));
     }
@@ -918,11 +979,11 @@ function _novaEvalExpr(expr, state) {
 
 function _novaApplySignalExpr(scopeEl, expr) {
     if (!scopeEl || !scopeEl._novaSignals) return;
-    const stmts = String(expr || '').split(';').map(x => x.trim()).filter(Boolean);
+    const stmts = _novaSplitOutsideQuotes(String(expr || ''), ';').map(x => x.trim()).filter(Boolean);
     const merged = _novaCollectSignals(scopeEl);
 
     stmts.forEach(stmt => {
-        const eqIdx = stmt.indexOf('=');
+        const eqIdx = _novaIndexOfOutsideQuotes(stmt, '=');
         if (eqIdx > 0 && stmt[eqIdx - 1] !== '!' && stmt[eqIdx - 1] !== '=' && stmt[eqIdx + 1] !== '=') {
             const key = stmt.slice(0, eqIdx).trim();
             const rhs = stmt.slice(eqIdx + 1).trim();

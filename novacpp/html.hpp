@@ -621,8 +621,16 @@ public:
 
   std::string str() const {
     std::string out;
+    size_t total = 0;
+    for (const auto &el : elements) total += el.size() + 1;
+    out.reserve(total);
     for (const auto &el : elements) {
-      out += el + "\n";
+      out += el;
+      // Only insert a newline after complete HTML tags so chained `<<` inside
+      // open attributes (e.g. nova-signals='...' JSON) never inject raw newlines.
+      if (!el.empty() && el.back() == '>') {
+        out.push_back('\n');
+      }
     }
     return out;
   }
