@@ -125,7 +125,7 @@ cmake --build build --target NovaCPP --parallel
 | [`nova-project-structure`](agent/skills/nova-project-structure/SKILL.md) | Use when the user asks where to place files, how to organize multi-file code, how to separate server vs UI concerns, or how to follow the NovaCPP modular monolith pattern. Not for writing routes (see nova-routing-and-handlers) or writing components (see nova-ui-rendering). | `agent/skills/nova-project-structure/SKILL.md` |
 | [`nova-build-and-debug`](agent/skills/nova-build-and-debug/SKILL.md) | Use when the user reports build failures, compiler errors (C4996, LNK2019, C4002), undefined symbols, stack guard violations, or crashes during execution. Not for initial project scaffolding (see nova-getting-started). | `agent/skills/nova-build-and-debug/SKILL.md` |
 | [`nova-routing-and-handlers`](agent/skills/nova-routing-and-handlers/SKILL.md) | Use when the user asks to add an endpoint, route, REST API, JSON response, form handler, or URL parameters in src/routes/. Not for UI component rendering (see nova-ui-rendering) or user authentication (see nova-auth). | `agent/skills/nova-routing-and-handlers/SKILL.md` |
-| [`nova-ui-rendering`](agent/skills/nova-ui-rendering/SKILL.md) | Use when the user asks to render components, create a card, design a layout, update HTML views, or build UI elements in src/components/ and src/pages/. Not for client wire protocol (see nova-browser-client) or routing (see nova-routing-and-handlers). | `agent/skills/nova-ui-rendering/SKILL.md` |
+| [`nova-ui-rendering`](agent/skills/nova-ui-rendering/SKILL.md) | Use when the user asks to render components, design a layout, update HTML views, or build UI elements in src/components/ and src/pages/. Not for client wire protocol (see nova-browser-client) or routing (see nova-routing-and-handlers). | `agent/skills/nova-ui-rendering/SKILL.md` |
 | [`nova-browser-client`](agent/skills/nova-browser-client/SKILL.md) | Use when the user asks about frontend JavaScript, nova-click, nova-target, nova-form, nova-poll, SPA navigation, or out-of-band multi-target swaps in a Nova project. Not for backend routing (see nova-routing-and-handlers). | `agent/skills/nova-browser-client/SKILL.md` |
 | [`nova-http-client`](agent/skills/nova-http-client/SKILL.md) | Use when the user asks to call an external API from the C++ server, fetch remote data, send POST requests, parse JSON fields with jsonField, or use np::get / np::post in a Nova application. Not for incoming server routing (see nova-routing-and-handlers). | `agent/skills/nova-http-client/SKILL.md` |
 | [`nova-database`](agent/skills/nova-database/SKILL.md) | Use when the user asks to create database tables, execute SQL queries, use connection pools, run transactions, or perform CRUD persistence in a Nova project. Not for session state (see nova-sessions-state). | `agent/skills/nova-database/SKILL.md` |
@@ -2183,7 +2183,7 @@ cl /std:c++17 /EHsc /Inovacpp assets/telemetry_example.cpp
 
 ## Skill: nova-ui-rendering
 
-> Build modular, reactive UI components, Bento Grid layouts, and page views in NovaCPP. Use when the user asks to render components, create a card, design a layout, update HTML views, or build UI elements in src/components/ and src/pages/. Not for client wire protocol (see nova-browser-client) or routing (see nova-routing-and-handlers).
+> Build modular, reactive, anti-slop UI components, responsive phone+desktop layouts, and page views in NovaCPP. Use when the user asks to render components, design a layout, update HTML views, or build UI elements in src/components/ and src/pages/. Not for client wire protocol (see nova-browser-client) or routing (see nova-routing-and-handlers).
 
 
 # NovaCPP UI Component Rendering & Bento Grid
@@ -2294,7 +2294,8 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
 ## Rules
 - MUST place each reusable `np::Component` in its own file under `src/components/` and each page view in `src/pages/`.
 - MUST assign a unique string ID to every component class constructor (`Component("unique-id")`).
-- MUST follow the 12-column Bento Grid structure using `col-12`, `col-6`, `col-4`, etc.
+- MUST design deliberately for **both Phone (`375px–430px`) and Desktop (`1280px–1440px`)** viewports: use `clamp()` headings, `min-width: 0` + `overflow-wrap: anywhere` on flex/grid children, `minmax(min(100%, 260px), 1fr)` grids, `100dvh`, `44×44px` mobile touch targets, and `16px` mobile inputs to prevent iOS zoom.
+- NEVER ship generic "AI slop" defaults: no indigo/purple-on-slate gradients, no blurred hero orbs, no nested cards for every datum, no eyebrow pill spam, no raw emojis as UI icons, no fake pulsing status dots, no fabricated KPIs/testimonials, and no AI copy clichés (see `references/anti-slop-design-system.md`).
 - NEVER instantiate `np::Component` as a local stack variable inside route functions (`void renderHome(...) { MyComp comp; ... }` is strictly forbidden).
 - NEVER build user-supplied content directly into raw HTML without `np::escapeHtml(...)`.
 
@@ -2302,17 +2303,20 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
 | Symptom | Cause | Fix |
 |---|---|---|
 | Runtime crash / `std::logic_error` | Component instantiated on the local stack inside route function | Use `static MyComp g_comp;` or `std::make_shared<MyComp>()` |
-| Component layout misaligned in Bento Grid | Outer wrapper div not flattened by CSS | Ensure wrapper has `class="bento-grid"` which applies `display: contents` to children |
+| Horizontal scroll or clipped cards on phone | Fixed `px` widths or `repeat(auto-fill, minmax(280px, 1fr))` without `min(100%, ...)` | Use `minmax(min(100%, 260px), 1fr)`, `min-width: 0`, and `overflow-wrap: anywhere` |
+| Long titles/URLs overflow flex container | Flex/grid child missing `min-width: 0` | Add `min-width: 0` on flex children and `text-wrap: balance` on headings |
+| Page looks generic / "vibe-coded" | Default dark-slate + purple gradient + 3 equal cards + emoji buttons | Follow [`references/anti-slop-design-system.md`](references/anti-slop-design-system.md) |
 | Clicking button reloads entire page | Missing `nova-target` attribute on trigger button | Add `nova-target="comp-id"` matching the component's unique ID |
 
 ## Verify
-Compile and view the rendered page in a browser:
+Compile and visually inspect the rendered page in a browser at **both Desktop (`1440×900`) and Phone (`390×844`)** viewports:
 ```bash
 cmake --build build --target NovaCPP --parallel
 ```
-Verify that the component renders inside a `<div id="your-comp-id">` wrapper element.
+Verify zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth`), clean text wrapping, >= 4.5:1 contrast, and crisp tap targets.
 
 ## Go deeper
+- [`references/anti-slop-design-system.md`](references/anti-slop-design-system.md): Complete Anti-Slop Design Guardrails and Dual-Viewport Phone+Desktop Responsive Engineering playbook.
 - [`references/component-lifetimes.md`](references/component-lifetimes.md): Complete guide to stack vs heap allocation, stack guards, and thread-local render builders.
 
 

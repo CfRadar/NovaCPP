@@ -108,7 +108,8 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
 ## Rules
 - MUST place each reusable `np::Component` in its own file under `src/components/` and each page view in `src/pages/`.
 - MUST assign a unique string ID to every component class constructor (`Component("unique-id")`).
-- MUST follow the 12-column Bento Grid structure using `col-12`, `col-6`, `col-4`, etc.
+- MUST design deliberately for **both Phone (`375px–430px`) and Desktop (`1280px–1440px`)** viewports: use `clamp()` headings, `min-width: 0` + `overflow-wrap: anywhere` on flex/grid children, `minmax(min(100%, 260px), 1fr)` grids, `100dvh`, `44×44px` mobile touch targets, and `16px` mobile inputs to prevent iOS zoom.
+- NEVER ship generic "AI slop" defaults: no indigo/purple-on-slate gradients, no blurred hero orbs, no nested cards for every datum, no eyebrow pill spam, no raw emojis as UI icons, no fake pulsing status dots, no fabricated KPIs/testimonials, and no AI copy clichés (see `references/anti-slop-design-system.md`).
 - NEVER instantiate `np::Component` as a local stack variable inside route functions (`void renderHome(...) { MyComp comp; ... }` is strictly forbidden).
 - NEVER build user-supplied content directly into raw HTML without `np::escapeHtml(...)`.
 
@@ -116,15 +117,18 @@ Full compilable source available in [`assets/component_example.cpp`](assets/comp
 | Symptom | Cause | Fix |
 |---|---|---|
 | Runtime crash / `std::logic_error` | Component instantiated on the local stack inside route function | Use `static MyComp g_comp;` or `std::make_shared<MyComp>()` |
-| Component layout misaligned in Bento Grid | Outer wrapper div not flattened by CSS | Ensure wrapper has `class="bento-grid"` which applies `display: contents` to children |
+| Horizontal scroll or clipped cards on phone | Fixed `px` widths or `repeat(auto-fill, minmax(280px, 1fr))` without `min(100%, ...)` | Use `minmax(min(100%, 260px), 1fr)`, `min-width: 0`, and `overflow-wrap: anywhere` |
+| Long titles/URLs overflow flex container | Flex/grid child missing `min-width: 0` | Add `min-width: 0` on flex children and `text-wrap: balance` on headings |
+| Page looks generic / "vibe-coded" | Default dark-slate + purple gradient + 3 equal cards + emoji buttons | Follow [`references/anti-slop-design-system.md`](references/anti-slop-design-system.md) |
 | Clicking button reloads entire page | Missing `nova-target` attribute on trigger button | Add `nova-target="comp-id"` matching the component's unique ID |
 
 ## Verify
-Compile and view the rendered page in a browser:
+Compile and visually inspect the rendered page in a browser at **both Desktop (`1440×900`) and Phone (`390×844`)** viewports:
 ```bash
 cmake --build build --target NovaCPP --parallel
 ```
-Verify that the component renders inside a `<div id="your-comp-id">` wrapper element.
+Verify zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth`), clean text wrapping, >= 4.5:1 contrast, and crisp tap targets.
 
 ## Go deeper
+- [`references/anti-slop-design-system.md`](references/anti-slop-design-system.md): Complete Anti-Slop Design Guardrails and Dual-Viewport Phone+Desktop Responsive Engineering playbook.
 - [`references/component-lifetimes.md`](references/component-lifetimes.md): Complete guide to stack vs heap allocation, stack guards, and thread-local render builders.

@@ -980,7 +980,7 @@ public:
       out += "    <meta name=\"viewport\" content=\"width=device-width, "
              "initial-scale=1.0\">\n";
       out += "    <title>NovaCPP App</title>\n";
-      out += "    <link rel=\"stylesheet\" href=\"styles.css" + cache_buster +
+      out += "    <link rel=\"stylesheet\" href=\"/styles.css" + cache_buster +
              "\">\n";
 
       // Inject browser import map if available (cached in production)
@@ -1015,11 +1015,11 @@ public:
       bool dev = isDevMode();
       std::string cache_buster = dev ? ("?v=" + std::to_string(time(nullptr))) : "";
       out += "    </div>\n";
-      out += "    <script src=\"nova.js" + cache_buster + "\"></script>\n";
+      out += "    <script src=\"/nova.js" + cache_buster + "\"></script>\n";
       if (dev) {
-        out += "    <script src=\"nova-hmr.js" + cache_buster + "\"></script>\n";
+        out += "    <script src=\"/nova-hmr.js" + cache_buster + "\"></script>\n";
       }
-      out += "    <script type=\"module\" src=\"app.js" + cache_buster + "\"></script>\n";
+      out += "    <script type=\"module\" src=\"/app.js" + cache_buster + "\"></script>\n";
       out += "</body>\n</html>\n";
     }
     return out;
